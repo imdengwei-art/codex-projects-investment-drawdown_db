@@ -1,4 +1,4 @@
-import {maximumDrawdown,stages,rebounds,since2015,summary,presetWindow,dateWindow,PRICE_BASES,isPeriodic,periodCloses,loadCatalog,loadManifest,loadHistory,daysBetween} from './data.js?v=10ac5a0ac202';
+import {maximumDrawdown,drawdownSeries,drawdownTroughs,stages,rebounds,since2015,summary,presetWindow,dateWindow,PRICE_BASES,isPeriodic,periodCloses,loadCatalog,loadManifest,loadHistory,daysBetween} from './data.js?v=9ffc1053316f';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=(v,d)=>Number.isFinite(v)?v.toLocaleString('en-US',{minimumFractionDigits:d??(Math.abs(v)<10?4:2),maximumFractionDigits:d??(Math.abs(v)<10?4:2)}):'—';
@@ -114,6 +114,7 @@ function renderAudit(){
  $('#data-audit-body').innerHTML=`<p>上证指数收盘口径：${close?.mdd?.peak.date} 的 ${fmt(close?.mdd?.peak.value)} → ${close?.mdd?.trough.date} 的 ${fmt(close?.mdd?.trough.value)}；日内高低口径：${day?.mdd?.peak.date} 的 ${fmt(day?.mdd?.peak.value)} → ${day?.mdd?.trough.date} 的 ${fmt(day?.mdd?.trough.value)}。两组日期与点位不可混用。</p><p>最新入库点位 ${fmt(close?.latest.value)}，日期 ${close?.latest.date??'—'}。${v?.summary?esc(v.summary):'页面显示的是已入库行情快照，不是实时逐笔价。'}</p><p>70%目标 = 所选范围最高点 × 30%；80%目标 = 所选范围最高点 × 20%。仍需下跌 = max(0，1 − 目标点位 ÷ 当前点位)；仍需下跌 ≤20% 为临近，当前≤目标为已达到。“目标基准最高点”与“最大回撤峰点”可能属于不同年份，已分别列出。</p><p>“所用时间”专指最大回撤峰值到谷值的自然日数。日内口径只比较跨交易日的先峰后谷；无效或缺失高低价不参与计算，也不以收盘价补造。</p>`;
 }
 function clearPlot(message,title='暂未取得历史数据'){
+ $('#drawdown-summary').hidden=true;$('#drawdown-summary').textContent='';
  $('#plot').innerHTML='';$('#plot').style.display='none';$('#tooltip').style.display='none';
  let empty=$('.plot-wrap .chart-empty');if(!empty){empty=document.createElement('div');empty.className='chart-empty';$('.plot-wrap').append(empty);}
  empty.innerHTML=`<strong>${esc(title)}</strong><p>${esc(message)}</p><small>不会使用模拟行情替代缺失数据。</small>`;
@@ -154,29 +155,44 @@ function renderChart(){
  if(!start||!end||start>end||points.length<2){$('#range-error').textContent=`请选择包含至少两个${pointName(state.chartBasis)}的有效日期范围。`;$('#chart-summary').textContent='';clearPlot(`该时间窗口没有足够的${pointName(state.chartBasis)}。`,'无法计算所选区间');$('#export-chart').disabled=true;return;}
  state.visible=points;$('#range-error').textContent='';$('.plot-wrap .chart-empty')?.remove();$('#plot').style.display='block';$('#export-chart').disabled=false;
  const asset=assetById(state.asset),m=meta(state.asset),dd=maximumDrawdown(points,state.chartBasis),threshold=Number($('#decline-threshold').value),recovery=Number($('#recovery-threshold').value),ss=stages(points,threshold,recovery,state.chartBasis),rs=rebounds(points,threshold,recovery,state.chartBasis),showDecline=$('#decline-toggle').checked,showRebound=$('#rebound-toggle').checked,showMax=showDecline&&$('#max-toggle').checked&&dd,showStages=$('#stage-toggle').checked;
+ const showAmplitude=$('#drawdown-toggle').checked,amplitudes=showAmplitude?drawdownSeries(raw,state.chartBasis):[],validAmplitudes=amplitudes.filter(p=>Number.isFinite(p.value)),showAmplitudePlot=validAmplitudes.length>0,amplitudeByDate=new Map(amplitudes.map(p=>[p.date,p]));
+ $('#drawdown-summary').hidden=!showAmplitude;
+ if(showAmplitude){
+  const latest=amplitudes.at(-1),deepest=validAmplitudes.reduce((a,b)=>!a||b.value<a.value?b:a,null);
+  $('#drawdown-summary').innerHTML=deepest?`<span>${latest?.date===points.at(-1).date?'截至日':'最近可算'}回撤幅度 <b>${pct(latest?.value)}</b> · ${latest?.date}</span><span>区间最深 <b>${pct(deepest.value)}</b> · ${deepest.date}</span><small>相对所选窗口内此前最高点 · ≥10% 区间加深 · ${esc(basisName(state.chartBasis))}${state.chartBasis==='intraday'?'（前日及更早最高价至当日最低价）':''}</small>`:'<span>所选口径没有足够的有效峰谷计算回撤幅度，可切换日、周或月收盘价。</span>';
+ }else $('#drawdown-summary').textContent='';
  $('#chart-subtitle').textContent=`${asset.group} · ${asset.unit} · 走势为${trendName(state.chartBasis)} · 回撤按${basisName(state.chartBasis)}`;
  $('#chart-summary').className=showDecline?'':showRebound?'chart-summary-rebound':'chart-summary-neutral';
  $('#chart-summary').innerHTML=showDecline&&dd?`<span class="summary-label">所选区间最大回撤</span><strong>${pct(dd.drawdown)}</strong><span>${dd.peak.date} <i>→</i> ${dd.trough.date}</span><span class="summary-days">所用 ${dd.days.toLocaleString()} 天</span>`:showRebound?'<span class="rebound-color">反弹区间</span><span>以所选口径的阶段谷底为基准，标记至后续阶段高点。</span>':showDecline&&!dd?'<span>该口径缺少有效高低价，暂不计算回撤；可切换日收盘。</span>':'<span>当前仅展示价格走势。</span>';
- const W=1120,H=430,L=68,R=35,T=55,B=48,minValue=points.reduce((n,p)=>Math.min(n,p.value),Math.min(dd?.trough.value??Infinity,...ss.map(s=>s.trough.value))),maxValue=points.reduce((n,p)=>Math.max(n,p.value),Math.max(dd?.peak.value??-Infinity,...rs.map(r=>r.peak.value))),span=maxValue-minValue||Math.max(Math.abs(maxValue)*.1,1),min=minValue-span*.13,max=maxValue+span*.15,first=Date.parse(points[0].date),last=Date.parse(points.at(-1).date),x=p=>L+(Date.parse(p.date)-first)/(last-first)*(W-L-R),y=p=>T+(max-p.value)/(max-min)*(H-T-B);
+ const W=1120,H=430,L=68,R=showAmplitudePlot?76:35,T=55,B=48,minValue=points.reduce((n,p)=>Math.min(n,p.value),Math.min(dd?.trough.value??Infinity,...ss.map(s=>s.trough.value))),maxValue=points.reduce((n,p)=>Math.max(n,p.value),Math.max(dd?.peak.value??-Infinity,...rs.map(r=>r.peak.value))),span=maxValue-minValue||Math.max(Math.abs(maxValue)*.1,1),min=minValue-span*.13,max=maxValue+span*.15,first=Date.parse(points[0].date),last=Date.parse(points.at(-1).date),x=p=>L+(Date.parse(p.date)-first)/(last-first)*(W-L-R),y=p=>T+(max-p.value)/(max-min)*(H-T-B);
+ const amplitudeDepth=validAmplitudes.reduce((deepest,p)=>Math.max(deepest,-p.value),0),amplitudeStep=Math.max(.1,Math.ceil(amplitudeDepth/6/.1-1e-12)*.1),amplitudeFloor=Math.max(amplitudeStep,Math.ceil(amplitudeDepth/amplitudeStep-1e-12)*amplitudeStep),amplitudeY=p=>T+(-p.value/amplitudeFloor)*(H-T-B);
  const path=drawingPoints(points).map((p,i)=>`${i?'L':'M'}${x(p).toFixed(2)},${y(p).toFixed(2)}`).join(' ');
  let svg='<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#a6b5ad" stop-opacity=".045"/><stop offset="1" stop-color="#a6b5ad" stop-opacity="0"/></linearGradient></defs>';
  for(let i=0;i<=4;i++){const value=min+(max-min)*i/4,Y=y({value});svg+=`<line x1="${L}" x2="${W-R}" y1="${Y}" y2="${Y}" stroke="#edf0ee"/><text x="${L-12}" y="${Y+4}" text-anchor="end" fill="#929b98" font-size="11">${fmt(value,Math.abs(value)<10?2:0)}</text>`;}
  for(let i=0;i<=6;i++){const stamp=first+(last-first)*i/6,X=L+(W-L-R)*i/6,label=new Date(stamp).toISOString().slice(0,last-first<370*86400000?10:7);svg+=`<text x="${X}" y="${H-14}" text-anchor="middle" fill="#929b98" font-size="11">${label}</text>`;}
  if(showMax)svg+=`<rect x="${x(dd.peak)}" width="${Math.max(0,x(dd.trough)-x(dd.peak))}" y="${T}" height="${H-T-B}" fill="var(--chart-decline)" opacity=".035"/>`;
- svg+=`<path class="price-area" d="${path} L${x(points.at(-1))},${H-B} L${L},${H-B} Z" fill="url(#fill)"/><path class="price-line" d="${path}"/>`;
+ svg+=`<path class="price-area" d="${path} L${x(points.at(-1))},${H-B} L${L},${H-B} Z" fill="url(#fill)"/>`;
+ if(showAmplitudePlot){
+  const curve=drawingPoints(validAmplitudes).map((p,i)=>`${i?'L':'M'}${x(p).toFixed(2)},${amplitudeY(p).toFixed(2)}`).join(' '),cut=amplitudeY({value:-.1});
+  svg+=`<defs><clipPath id="drawdown-depth-clip"><rect x="${L}" y="${cut}" width="${W-L-R}" height="${Math.max(0,H-B-cut)}"/></clipPath></defs><path class="drawdown-area" d="${curve} L${x(validAmplitudes.at(-1))},${T} L${x(validAmplitudes[0])},${T} Z"/><path class="drawdown-line" d="${curve}"/><path class="drawdown-deep-line" d="${curve}" clip-path="url(#drawdown-depth-clip)"/>`;
+  for(let i=0;i<=Math.round(amplitudeFloor/amplitudeStep);i++){const value=-i*amplitudeStep,Y=amplitudeY({value});svg+=`<g class="drawdown-axis"><line x1="${W-R}" x2="${W-R+5}" y1="${Y}" y2="${Y}"/><text x="${W-R+10}" y="${Y+4}">${value===0?'0%':pct(value)}</text></g>`;}
+  svg+=`<text class="drawdown-axis-title" x="${W-R+4}" y="${T-16}">回撤幅度</text>`;
+ }
+ svg+=`<path class="price-line" d="${path}"/>`;
  const labels=[];if(showMax)for(const p of [dd.peak,dd.trough])labels.push({x:Math.max(L+115,Math.min(W-R-115,x(p))),y:y(p)-19,width:230});
- function changeLabel(point,text,type,below){
-  const width=Array.from(text).reduce((sum,c)=>sum+(/[\u3400-\u9fff]/.test(c)?12:7),12),cx=Math.max(L+width/2,Math.min(W-R-width/2,x(point))),preferred=y(point)+(below?24:-24);let cy=Math.max(20,Math.min(H-B+20,preferred));
+ function changeLabel(point,text,type,below,project=y){
+  const width=Array.from(text).reduce((sum,c)=>sum+(/[\u3400-\u9fff]/.test(c)?12:7),12),cx=Math.max(L+width/2,Math.min(W-R-width/2,x(point))),preferred=project(point)+(below?24:-24);let cy=Math.max(20,Math.min(H-B+20,preferred));
   for(let attempt=0;attempt<18;attempt++){const candidate=Math.max(20,Math.min(H-B+20,preferred+(attempt%2?1:-1)*Math.ceil(attempt/2)*24));if(!labels.some(b=>Math.abs(b.x-cx)<(b.width+width)/2+7&&Math.abs(b.y-candidate)<23)){cy=candidate;break;}}
   labels.push({x:cx,y:cy,width});return `<g class="change-label ${type}-label"><text x="${cx}" y="${cy+4}" text-anchor="middle">${esc(text)}</text></g>`;
  }
  function interval(start,end,type,extra=''){return `<g class="${type}-mark ${extra}"><line class="interval-line" x1="${x(start)}" y1="${y(start)}" x2="${x(end)}" y2="${y(end)}"/><circle class="interval-point" cx="${x(start)}" cy="${y(start)}" r="3"/><circle class="interval-point" cx="${x(end)}" cy="${y(end)}" r="4"/></g>`;}
  let annotations='';
+ if(showAmplitudePlot)for(const p of drawdownTroughs(amplitudes).sort((a,b)=>a.value-b.value).slice(0,12).sort((a,b)=>a.date.localeCompare(b.date)))annotations+=changeLabel(p,pct(p.value),'drawdown',true,amplitudeY);
  if(showDecline&&showStages)for(const s of ss){svg+=interval(s.peak,s.trough,'decline');annotations+=changeLabel(s.trough,`下跌 ${pct(s.drawdown)}`,'decline',true);}
  if(showMax){svg+=interval(dd.peak,dd.trough,'decline','max-drawdown-mark');for(const [p,label] of [[dd.peak,'峰值'],[dd.trough,'谷值']])svg+=`<text class="turning-label decline-label" x="${Math.max(L+115,Math.min(W-R-115,x(p)))}" y="${y(p)-15}" text-anchor="middle">${label} ${fmt(p.value)} · ${p.date}</text>`;if(!showStages)annotations+=changeLabel(dd.trough,`最大回撤 ${pct(dd.drawdown)}`,'decline',true);}
  if(showRebound&&showStages)for(const r of rs){svg+=interval(r.trough,r.peak,'rebound');annotations+=changeLabel(r.peak,r.nonpositiveBase?'转正 · 不计百分比':`反弹 +${pct(r.gain)}`,'rebound',false);}
  svg+=annotations+`<line id="crosshair" y1="${T}" y2="${H-B}" stroke="#97a6a1" stroke-dasharray="3 4" visibility="hidden"/>`;
- $('#plot').innerHTML=svg;
+ $('#plot').innerHTML=svg;$('#plot').setAttribute('aria-label',showAmplitudePlot?'历史走势、回撤幅度百分比与下跌反弹区间':'历史走势与下跌反弹区间');
  const records=[...(showDecline?ss.map(s=>({...s,type:'decline',start:s.peak,end:s.trough,change:pct(s.drawdown),status:s.ongoing?'区间末尚未确认反弹':s.nonpositiveBase?'负价后转正':'已反弹分段'})):[]),...(showRebound?rs.map(r=>({...r,type:'rebound',start:r.trough,end:r.peak,change:r.nonpositiveBase?'不计%':'+'+pct(r.gain),status:r.nonpositiveBase?'谷底≤0，百分比不定义':'谷底至后续高点'})):[])].sort((a,b)=>a.start.date.localeCompare(b.start.date));
  $('#stage-count').textContent=`${records.length} 段`;$('#stage-list').innerHTML=records.length?records.map((s,i)=>`<div class="stage ${s.type}"><span class="stage-number">${String(i+1).padStart(2,'0')}</span><div><b>${s.type==='decline'?'↘ 下跌':'↗ 反弹'} · ${s.start.date.slice(0,4)} — ${s.end.date.slice(0,4)}</b><small>${s.start.date} → ${s.end.date}</small></div><strong>${s.change}</strong><span>${s.days.toLocaleString()} 天</span><em>${s.status}</em></div>`).join(''):'<p class="empty">当前展示项和阈值下，没有符合条件的阶段区间。</p>';
  $('#visible-period').textContent=`${points[0].date} — ${points.at(-1).date} · ${points.length.toLocaleString()} 个${pointName(state.chartBasis)}`;
@@ -185,7 +201,7 @@ function renderChart(){
  $('#chart-quality').textContent=notes.filter(Boolean).join(' ');
  $('#plot').onpointermove=e=>{
   const rect=$('#plot').getBoundingClientRect(),sx=(e.clientX-rect.left)/rect.width*W,point=points.reduce((a,b)=>Math.abs(x(a)-sx)<Math.abs(x(b)-sx)?a:b),line=$('#crosshair');
-  line.setAttribute('x1',x(point));line.setAttribute('x2',x(point));line.setAttribute('visibility','visible');const tip=$('#tooltip'),wrap=$('.plot-wrap'),wrapRect=wrap.getBoundingClientRect();tip.style.display='block';tip.style.left=Math.min(wrap.scrollLeft+wrap.clientWidth-200,Math.max(wrap.scrollLeft,e.clientX-wrapRect.left+wrap.scrollLeft+12))+'px';tip.style.top='45px';tip.innerHTML=`${point.date}<br><b>${esc(asset.name)} ${fmt(point.value)}</b><br><small>${isPeriodic(state.chartBasis)?basisName(state.chartBasis):'日线值'} · ${esc(asset.unit)}</small>`;
+  line.setAttribute('x1',x(point));line.setAttribute('x2',x(point));line.setAttribute('visibility','visible');const tip=$('#tooltip'),wrap=$('.plot-wrap'),wrapRect=wrap.getBoundingClientRect(),amplitude=amplitudeByDate.get(point.date);tip.style.display='block';tip.style.left=Math.min(wrap.scrollLeft+wrap.clientWidth-200,Math.max(wrap.scrollLeft,e.clientX-wrapRect.left+wrap.scrollLeft+12))+'px';tip.style.top='45px';tip.innerHTML=`${point.date}<br><b>${esc(asset.name)} ${fmt(point.value)}</b><br><small>${isPeriodic(state.chartBasis)?basisName(state.chartBasis):'日线值'} · ${esc(asset.unit)}</small>${showAmplitude?`<br><span class="drawdown-tooltip">回撤幅度 ${pct(amplitude?.value)}</span>${Number.isFinite(amplitude?.value)?`<br><small>基准峰点 ${amplitude.peak.date} · ${fmt(amplitude.peak.value)}</small>`:''}`:''}`;
  };
  $('#plot').onpointerleave=()=>{$('#tooltip').style.display='none';$('#crosshair')?.setAttribute('visibility','hidden');};
 }
@@ -200,12 +216,16 @@ function bind(){
  $('#table-basis').onchange=e=>{state.tableBasis=e.target.value;state.page=1;renderTable();};$('#chart-basis').onchange=e=>{state.chartBasis=e.target.value;if(state.preset==='custom')renderChart();else setRange(state.preset);};
  $('#chart-asset').onchange=e=>selectAsset(e.target.value);$('#chart-range').onclick=e=>{if(e.target.dataset.range)setRange(e.target.dataset.range);};
  $('#apply-dates').onclick=()=>{state.preset='custom';document.querySelectorAll('#chart-range button').forEach(b=>b.classList.remove('selected'));renderChart();};
- for(const id of ['#decline-toggle','#rebound-toggle','#max-toggle','#stage-toggle','#decline-threshold','#recovery-threshold'])$(id).onchange=renderChart;
+ for(const id of ['#decline-toggle','#rebound-toggle','#drawdown-toggle','#max-toggle','#stage-toggle','#decline-threshold','#recovery-threshold'])$(id).onchange=renderChart;
  $('#export-table').onclick=()=>downloadCSV('观澜-回撤监控.csv',[['标的','代码','市场','时间维度','价格口径','最大回撤','最大回撤峰值日期','最大回撤峰值','最大回撤谷值日期','最大回撤谷值','所用自然日','目标基准最高点','目标基准日期','跌70%目标点位','距70%仍需下跌','70%预警','跌80%目标点位','距80%仍需下跌','80%预警','最新快照日期','最新点位','单位','源历史起点','源历史末日','计算起点','来源','数据状态','周期说明'],...state.rows.map(a=>{const m=meta(a.id),s=getSummary(a.id),latest=tableLatest(a.id,s),d=s?.mdd,t70=s?.targets?.['70'],t80=s?.targets?.['80'];return [a.name,a.code,a.group,tableRangeLabel(),basisName(state.tableBasis),pct(d?.drawdown),d?.peak.date,d?.peak.value,d?.trough.date,d?.trough.value,d?.days,s?.peak?.value,s?.peak?.date,t70?.level,pct(t70?.remainingDrop),alertNames[t70?.status??'unavailable'],t80?.level,pct(t80?.remainingDrop),alertNames[t80?.status??'unavailable'],latest?.date,latest?.value,a.unit,m.first,m.last,s?.calculationStart,sourceName[m.source?.provider],statusName[m.status],periodNote(state.tableBasis)];})]);
  $('#export-chart').onclick=()=>{
   if(!state.visible.length)return;
   const a=assetById(state.asset),m=meta(a.id),periodic=isPeriodic(state.chartBasis);
   const rows=periodic?[['日期',basisName(state.chartBasis),'单位','来源','源代码','口径说明'],...state.visible.map(p=>[p.date,p.value,a.unit,sourceName[m.source?.provider],m.source?.symbol,periodNote(state.chartBasis)])]:[['日期','收盘','开盘','最高','最低','单位','来源','源代码'],...state.visible.map(p=>[p.date,p.value,p.open,p.high,p.low,a.unit,sourceName[m.source?.provider],m.source?.symbol])];
+  if($('#drawdown-toggle').checked){
+   const amplitudes=new Map(drawdownSeries(state.visible,state.chartBasis).map(p=>[p.date,p]));rows[0].push('回撤幅度','基准峰点日期','基准峰点','回撤口径');
+   state.visible.forEach((p,i)=>{const d=amplitudes.get(p.date);rows[i+1].push(Number.isFinite(d?.value)?pct(d.value):'',d?.peak?.date??'',d?.peak?.value??'',basisName(state.chartBasis));});
+  }
   downloadCSV(`${a.name}-${periodic?basisName(state.chartBasis):'历史日线'}.csv`,rows);
  };
 }

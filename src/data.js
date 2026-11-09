@@ -30,6 +30,25 @@ export function maximumDrawdown(points,basis='close'){
  }
  return best??(peak?{peak,trough:peak,drawdown:0,days:0}:null);
 }
+export function drawdownSeries(points,basis='close'){
+ const result=[];let peak=null;
+ for(const p of eligible(points,basis)){
+  const high=at(p,basis,'high'),price=at(p,basis,'low');
+  if(basis!=='intraday'&&high.value>0&&(!peak||high.value>peak.value))peak=high;
+  result.push({date:p.date,value:peak?Math.min(0,price.value/peak.value-1):null,price,peak});
+  if(basis==='intraday'&&high.value>0&&(!peak||high.value>peak.value))peak=high;
+ }
+ return result;
+}
+export function drawdownTroughs(series,threshold=.1){
+ const result=[];let trough=null;
+ for(const p of series){
+  if(Number.isFinite(p.value)&&p.value<=-threshold+1e-12){if(!trough||p.value<trough.value)trough=p;}
+  else if(trough){result.push(trough);trough=null;}
+ }
+ if(trough)result.push(trough);
+ return result;
+}
 export function stages(points,threshold=.15,recovery=.2,basis='close'){
  const bars=eligible(points,basis),result=[];let peak=null,trough=null,falling=false;
  for(const p of bars){

@@ -3,7 +3,20 @@
   --chart-decline: #b8713e;
   --chart-rebound: #477eb5;
   --chart-trend: #729588;
+  --chart-drawdown: #c56c75;
 }
+.drawdown-option{color:var(--chart-drawdown)}
+.legend .drawdown-option input{accent-color:var(--chart-drawdown)}
+.drawdown-area{fill:var(--chart-drawdown);fill-opacity:.13;pointer-events:none}
+.drawdown-line{fill:none;stroke:var(--chart-drawdown);stroke-width:1.35;stroke-linejoin:round;stroke-opacity:.85;pointer-events:none}
+.drawdown-deep-line{fill:none;stroke:#9b605a;stroke-width:1.8;stroke-linejoin:round;pointer-events:none}
+.drawdown-axis line{stroke:#d9b4b7;stroke-width:1}
+.drawdown-axis text,.drawdown-axis-title{fill:#af7378;font-size:10px}
+.drawdown-label,.drawdown-tooltip{color:var(--chart-drawdown)}
+#drawdown-summary{display:flex;flex-wrap:wrap;gap:8px 20px;padding:12px 0 0;font-size:10px;line-height:1.8;color:#a4777c}
+#drawdown-summary b{color:#b75d67;font-size:12px;font-variant-numeric:tabular-nums;font-weight:500}
+#drawdown-summary small{flex-basis:100%;font-size:9px;color:#9d8c8e}
+#drawdown-summary[hidden]{display:none}
 
 /* Keep intervals distinct while preserving a readable underlying trend. */
 .price-line {
