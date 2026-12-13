@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-13T07:25:38+00:00",
+  "generated_at": "2026-12-13T09:54:59+00:00",
   "catalog_count": 55,
   "verified_count": 55,
-  "daily_records": 322082,
-  "early_gap_count": 11,
+  "daily_records": 343174,
+  "early_gap_count": 9,
   "assets": [
     {
       "id": "shanghai",
@@ -717,13 +717,27 @@
       "unit": "美元/盎司",
       "status": "available",
       "reference_start": "1980-01-21",
-      "early_gap": true,
-      "first": "2006-10-26",
+      "early_gap": false,
+      "first": "1968-04-01",
       "last": "2026-12-11",
-      "count": 5218,
+      "count": 15047,
       "provider": "sina_global",
       "source_symbol": "XAU",
-      "ohlc_warning_count": 132
+      "ohlc_warning_count": 132,
+      "historical_sources": [
+        {
+          "provider": "lbma",
+          "first": "1968-04-01",
+          "last": "1992-05-18",
+          "count": 6075
+        },
+        {
+          "provider": "eastmoney",
+          "first": "1992-05-19",
+          "last": "2006-10-25",
+          "count": 3754
+        }
+      ]
     },
     {
       "id": "silver",
@@ -732,13 +746,27 @@
       "unit": "美元/盎司",
       "status": "available",
       "reference_start": "1980-02-01",
-      "early_gap": true,
-      "first": "2006-10-26",
+      "early_gap": false,
+      "first": "1968-01-02",
       "last": "2026-12-11",
-      "count": 5219,
+      "count": 15116,
       "provider": "sina_global",
       "source_symbol": "XAG",
-      "ohlc_warning_count": 112
+      "ohlc_warning_count": 112,
+      "historical_sources": [
+        {
+          "provider": "lbma",
+          "first": "1968-01-02",
+          "last": "1992-05-15",
+          "count": 6150
+        },
+        {
+          "provider": "eastmoney",
+          "first": "1992-05-18",
+          "last": "2006-10-25",
+          "count": 3747
+        }
+      ]
     },
     {
       "id": "usdjpy",
@@ -778,12 +806,44 @@
       "status": "available",
       "reference_start": "2004-08-16",
       "early_gap": true,
-      "first": "2016-12-16",
+      "first": "2014-03-05",
       "last": "2026-12-11",
-      "count": 2425,
+      "count": 3108,
       "provider": "sge",
       "source_symbol": "Au(T+D)",
-      "ohlc_warning_count": 17
+      "ohlc_warning_count": 17,
+      "historical_sources": [
+        {
+          "provider": "sge",
+          "first": "2014-10-13",
+          "last": "2014-10-13",
+          "count": 1
+        },
+        {
+          "provider": "sge",
+          "first": "2014-10-14",
+          "last": "2014-10-14",
+          "count": 1
+        },
+        {
+          "provider": "sge",
+          "first": "2014-10-15",
+          "last": "2014-10-15",
+          "count": 1
+        },
+        {
+          "provider": "sge",
+          "first": "2014-10-16",
+          "last": "2014-10-16",
+          "count": 1
+        },
+        {
+          "provider": "eastmoney",
+          "first": "2014-03-05",
+          "last": "2016-12-15",
+          "count": 679
+        }
+      ]
     },
     {
       "id": "gold-main",
@@ -808,12 +868,20 @@
       "status": "available",
       "reference_start": "2006-10-30",
       "early_gap": true,
-      "first": "2016-12-16",
+      "first": "2014-03-05",
       "last": "2026-12-11",
-      "count": 2422,
+      "count": 3105,
       "provider": "sge",
       "source_symbol": "Ag(T+D)",
-      "ohlc_warning_count": 7
+      "ohlc_warning_count": 7,
+      "historical_sources": [
+        {
+          "provider": "eastmoney",
+          "first": "2014-03-05",
+          "last": "2016-12-15",
+          "count": 683
+        }
+      ]
     },
     {
       "id": "silver-main",

@@ -7,7 +7,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b4545'/%3E%3Cpath d='M4 16Q10 3 16 11T28 8M4 23Q10 10 16 18T28 15' fill='none' stroke='%2388efcf' stroke-width='3'/%3E%3C/svg%3E"
     />
     <title>观澜 · 指数回撤监控</title>
-    <link rel="stylesheet" href="src/style.css?v=ab2af6a559e4" />
+    <link rel="stylesheet" href="src/style.css?v=3d0cd889193f" />
   </head>
   <body>
     <svg aria-hidden="true" class="sprite">
@@ -260,6 +260,11 @@
             <span id="plan-status" role="status"></span>
           </div>
           <div id="range-error" role="alert"></div>
+          <div id="benchmark-note" hidden>
+            <span></span>
+            <button type="button" id="use-close">按日收盘查看早期回撤</button>
+            <label title="相同的涨跌比例显示为相同高度，回撤统计不变"><input id="log-price" type="checkbox" autocomplete="off" /> 对数价格轴</label>
+          </div>
           <div id="chart-summary"></div>
           <div id="drawdown-summary" role="status" aria-live="polite" hidden></div>
           <div id="stage-selection" hidden>
@@ -303,6 +308,6 @@
         </p>
       </footer>
     </main>
-    <script type="module" src="src/app.js?v=bc0916125155"></script>
+    <script type="module" src="src/app.js?v=2d9b7ab2e8e1"></script>
   </body>
 </html>

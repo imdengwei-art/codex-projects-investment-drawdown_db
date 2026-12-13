@@ -16,7 +16,7 @@ import {
   loadManifest,
   loadHistory,
   stageAverages,
-} from './data.js?v=c5bdefb9024a';
+} from './data.js?v=84c241036d0c';
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? '').replace(
@@ -44,7 +44,15 @@ const sourceName = {
   sina_futures: '新浪期货',
   sina_forex: '新浪外汇',
   sge: '上金所',
+  lbma: 'LBMA 定盘价归档',
 };
+const sourceForDate = (m, date) =>
+  m.source?.historical_sources?.find((s) => date >= s.first && date <= s.last) ?? m.source;
+const benchmarkFor = (m) => m.source?.historical_sources?.find((s) => s.provider === 'lbma');
+function sourceList(m) {
+  const sources = [...(m.source?.historical_sources ?? []), m.source];
+  return [...new Set(sources.map((s) => sourceName[s?.provider] ?? '—'))].join(' / ');
+}
 const statusName = {
   available: '已入库',
   stale: '保留旧数据',
@@ -376,7 +384,7 @@ function renderTable() {
  <td>${d?.days.toLocaleString() ?? '—'}</td>
  <td class="target-baseline">${fmt(s?.peak?.value)}<small>${s?.peak?.date ?? '—'}</small></td>
  <td class="target-levels">${levelsMarkup(s)}</td>
- <td class="source-info">${m.first ?? '—'} — ${m.last ?? '—'}<small>${esc(sourceName[m.source?.provider] ?? '—')} · ${(m.count ?? 0).toLocaleString()}日</small>${s && isPeriodic(state.tableBasis) ? `<small>${s.basisCount.toLocaleString()} 个${pointName(state.tableBasis)}</small>` : ''}${s ? `<small class="coverage-note">计算起点 ${s.calculationStart ?? '无有效高低价'}${s.excludedOhlcCount ? ` · 排除 ${s.excludedOhlcCount} 日缺失/异常高低价` : ''}</small>` : ''}${custom ? `<small class="coverage-note">${s ? `区间 ${s.start} — ${s.end} · ${s.count.toLocaleString()}日` : '所选日期内无可用日线'}</small>` : ''}${state.tableRange === '2015' && s ? `<small class="coverage-note">${esc(s.note)}</small>` : ''}</td><td>${statusHTML(asset.id)}</td></tr>`;
+ <td class="source-info">${m.first ?? '—'} — ${m.last ?? '—'}<small>${esc(sourceList(m))} · ${(m.count ?? 0).toLocaleString()}日</small>${s && isPeriodic(state.tableBasis) ? `<small>${s.basisCount.toLocaleString()} 个${pointName(state.tableBasis)}</small>` : ''}${s ? `<small class="coverage-note">计算起点 ${s.calculationStart ?? '无有效高低价'}${s.excludedOhlcCount ? ` · 排除 ${s.excludedOhlcCount} 日缺失/异常高低价` : ''}</small>` : ''}${custom ? `<small class="coverage-note">${s ? `区间 ${s.start} — ${s.end} · ${s.count.toLocaleString()}日` : '所选日期内无可用日线'}</small>` : ''}${state.tableRange === '2015' && s ? `<small class="coverage-note">${esc(s.note)}</small>` : ''}</td><td>${statusHTML(asset.id)}</td></tr>`;
       })
       .join('') || '<tr><td colspan="12" class="empty">没有匹配的标的，请调整筛选。</td></tr>';
   syncFloatingHeader?.();
@@ -541,6 +549,7 @@ function clearPlot(message, title = '暂未取得历史数据') {
   $('#stage-list').innerHTML = '';
   $('#stage-count').textContent = '0 段';
   $('#visible-period').textContent = '';
+  $('#benchmark-note').hidden = true;
   $('#chart-source').textContent = '';
   state.visible = [];
 }
@@ -691,6 +700,21 @@ function renderChart() {
   } else $('#drawdown-summary').textContent = '';
   $('#chart-subtitle').textContent =
     `${asset.group} · ${asset.unit} · 走势为${trendName(state.chartBasis)} · 回撤按${basisName(state.chartBasis)}`;
+  const benchmark = benchmarkFor(m);
+  const includesFix = benchmark && points[0].date <= benchmark.last;
+  $('#benchmark-note').hidden = !includesFix;
+  if (includesFix) {
+    const intraday = state.chartBasis === 'intraday';
+    const since = m.summaries_by_basis.intraday.all.calculationStart;
+    $('#chart-subtitle').textContent = `${asset.group} · ${asset.unit} · 回撤按${basisName(state.chartBasis)}`;
+    $('#period-method-hint').textContent = '浅金色区间为定盘价';
+    $('#benchmark-note span').textContent =
+      `${benchmark.first} 至 ${benchmark.last} 为${benchmark.name}。` +
+      (intraday
+        ? `该段仅展示走势，日内高低价从 ${since} 开始。 `
+        : '该段以定盘价作为每日基准，参与回撤与阶段统计。');
+    $('#use-close').hidden = !intraday;
+  }
   $('#chart-summary').className = showDecline
     ? ''
     : showRebound
@@ -723,13 +747,15 @@ function renderChart() {
       (n, p) => Math.max(n, p.value),
       Math.max(dd?.peak.value ?? -Infinity, ...ss.map((s) => s.peak.value), ...rs.map((r) => r.peak.value)),
     ),
-    span = maxValue - minValue || Math.max(Math.abs(maxValue) * 0.1, 1),
-    min = minValue - span * 0.13,
-    max = maxValue + span * 0.15,
+    logPrice = includesFix && minValue > 0 && $('#log-price').checked,
+    scale = logPrice ? Math.log : (v) => v,
+    span = scale(maxValue) - scale(minValue) || Math.max(Math.abs(scale(maxValue)) * 0.1, 1),
+    min = scale(minValue) - span * 0.13,
+    max = scale(maxValue) + span * 0.15,
     first = Date.parse(points[0].date),
     last = Date.parse(points.at(-1).date),
     x = (p) => L + ((Date.parse(p.date) - first) / (last - first)) * (W - L - R),
-    y = (p) => T + ((max - p.value) / (max - min)) * (H - T - B);
+    y = (p) => T + ((max - scale(p.value)) / (max - min)) * (H - T - B);
   const amplitudeDepth = validAmplitudes.reduce((deepest, p) => Math.max(deepest, -p.value), 0),
     amplitudeStep = Math.max(0.1, Math.ceil(amplitudeDepth / 6 / 0.1 - 1e-12) * 0.1),
     amplitudeFloor = Math.max(
@@ -748,8 +774,15 @@ function renderChart() {
   const path = linePoints.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)},${y(p).toFixed(2)}`).join(' ');
   let svg =
     '<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#11947e" stop-opacity=".14"/><stop offset="1" stop-color="#11947e" stop-opacity=".012"/></linearGradient></defs>';
+  if (includesFix) {
+    const edge = Math.min(W - R, x({ date: benchmark.last }));
+    svg += `<rect class="fix-period" x="${L}" width="${edge - L}" y="${T}" height="${H - T - B}" fill="#dfa842" opacity=".11"/>`;
+    if (edge < W - R)
+      svg += `<line x1="${edge}" x2="${edge}" y1="${T}" y2="${H - B}" stroke="#b68737" stroke-dasharray="4 4"/>`;
+  }
   for (let i = 0; i <= 4; i++) {
-    const value = min + ((max - min) * i) / 4,
+    const tick = min + ((max - min) * i) / 4,
+      value = logPrice ? Math.exp(tick) : tick,
       Y = y({ value });
     svg += `<line x1="${L}" x2="${W - R}" y1="${Y}" y2="${Y}" stroke="#e3ebed"/><text x="${L - 6}" y="${Y + 4}" text-anchor="end" fill="#617782" font-size="11">${fmt(value, Math.abs(value) < 10 ? 2 : 0)}</text>`;
   }
@@ -914,7 +947,7 @@ function renderChart() {
   $('#visible-period').textContent =
     `${points[0].date} — ${points.at(-1).date} · ${points.length.toLocaleString()} 个${pointName(state.chartBasis)}`;
   $('#chart-source').textContent =
-    `${sourceName[m.source?.provider] ?? '—'} · ${m.source?.symbol ?? asset.code} · ${asset.unit}${W > width ? ' · 横向滚动查看全图' : ''}`;
+    `${sourceList(m)} · ${m.source?.symbol ?? asset.code} · ${asset.unit}${W > width ? ' · 横向滚动查看全图' : ''}`;
   const scope = summary(raw, 'all', state.chartBasis);
   const notes = [
     asset.note,
@@ -952,7 +985,7 @@ function renderChart() {
     tip.style.left =
       wrap.scrollLeft + Math.max(0, Math.min(wrap.clientWidth - 215, e.clientX - wrapRect.left + 12)) + 'px';
     tip.style.top = '45px';
-    tip.innerHTML = `${point.date}<br><b>${esc(asset.name)} ${fmt(point.value)}</b><br><small>${isPeriodic(state.chartBasis) ? basisName(state.chartBasis) : '日线值'} · ${esc(asset.unit)}</small>${showAmplitude ? `<br><span class="drawdown-tooltip">回撤幅度 ${pct(amplitude?.value)}</span>${Number.isFinite(amplitude?.value) ? `<br><small>基准峰点 ${amplitude.peak.date} · ${fmt(amplitude.peak.value)}</small>` : ''}` : ''}`;
+    tip.innerHTML = `${point.date}<br><b>${esc(asset.name)} ${fmt(point.value)}</b><br><small>${includesFix && point.date <= benchmark.last ? esc(benchmark.name) : trendName(state.chartBasis)} · ${esc(asset.unit)}</small>${showAmplitude ? `<br><span class="drawdown-tooltip">回撤幅度 ${pct(amplitude?.value)}</span>${Number.isFinite(amplitude?.value) ? `<br><small>基准峰点 ${amplitude.peak.date} · ${fmt(amplitude.peak.value)}</small>` : ''}` : ''}`;
     const group = signals.get(point.date);
     if (group) {
       const lines = group.rows
@@ -1070,6 +1103,11 @@ function bind() {
     state.page = 1;
     renderTable();
   };
+  $('#use-close').onclick = () => {
+    $('#chart-basis').value = 'close';
+    $('#chart-basis').dispatchEvent(new Event('change'));
+    $('#chart-basis').focus({ preventScroll: true });
+  };
   $('#chart-basis').onchange = (e) => {
     state.chartBasis = e.target.value;
     if (state.preset === 'custom') renderChart();
@@ -1091,6 +1129,7 @@ function bind() {
     '#max-toggle',
     '#stage-toggle',
     '#all-labels',
+    '#log-price',
     '#decline-threshold',
     '#recovery-threshold',
   ])
@@ -1160,9 +1199,9 @@ function bind() {
           m.first,
           m.last,
           s?.calculationStart,
-          sourceName[m.source?.provider],
+          sourceList(m),
           statusName[m.status],
-          periodNote(state.tableBasis),
+          [periodNote(state.tableBasis), benchmarkFor(m) ? a.note : ''].filter(Boolean).join(' '),
         ];
       }),
     ]);
@@ -1171,20 +1210,22 @@ function bind() {
     const a = assetById(state.asset),
       m = meta(a.id),
       periodic = isPeriodic(state.chartBasis);
+    const benchmark = benchmarkFor(m);
+    const includesFix = benchmark && state.visible[0].date <= benchmark.last;
     const rows = periodic
       ? [
-          ['日期', basisName(state.chartBasis), '单位', '来源', '源代码', '口径说明'],
+          ['日期', basisName(state.chartBasis) + (includesFix ? '（含定盘价）' : ''), '单位', '来源', '源代码', '口径说明'],
           ...state.visible.map((p) => [
             p.date,
             p.value,
             a.unit,
-            sourceName[m.source?.provider],
-            m.source?.symbol,
-            periodNote(state.chartBasis),
+            sourceName[sourceForDate(m, p.date)?.provider],
+            sourceForDate(m, p.date)?.symbol,
+            includesFix && p.date <= benchmark.last ? benchmark.name : periodNote(state.chartBasis),
           ]),
         ]
       : [
-          ['日期', '收盘', '开盘', '最高', '最低', '单位', '来源', '源代码'],
+          ['日期', includesFix ? '收盘或定盘价' : '收盘', '开盘', '最高', '最低', '单位', '来源', '源代码'],
           ...state.visible.map((p) => [
             p.date,
             p.value,
@@ -1192,8 +1233,8 @@ function bind() {
             p.high,
             p.low,
             a.unit,
-            sourceName[m.source?.provider],
-            m.source?.symbol,
+            sourceName[sourceForDate(m, p.date)?.provider],
+            sourceForDate(m, p.date)?.symbol,
           ]),
         ];
     if ($('#drawdown-toggle').checked) {
@@ -1253,10 +1294,20 @@ async function boot() {
     $('#table-date-end').value = latest;
     $('#table-date-start').max = latest;
     $('#table-date-end').max = latest;
+    const params = new URLSearchParams(location.search);
+    const asset = params.get('asset'),
+      basis = params.get('basis');
+    if (assetById(asset) && hasHistory(asset)) state.asset = asset;
+    $('#log-price').checked = params.get('scale') === 'log';
+    if (PRICE_BASES.includes(basis)) {
+      state.chartBasis = state.tableBasis = basis;
+      $('#table-basis').value = basis;
+    }
     bind();
     renderTable();
     renderAudit();
     await selectAsset(state.asset);
+    if (asset === state.asset && location.hash === '#chart-section') $('#chart-section').scrollIntoView();
   } catch (error) {
     $('#coverage-notice').textContent = '无法读取数据目录：' + error.message;
     clearPlot('请先运行历史数据同步脚本，确认 data/manifest.json 存在。', '数据尚未就绪');

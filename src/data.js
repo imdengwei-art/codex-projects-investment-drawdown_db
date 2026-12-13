@@ -140,12 +140,12 @@ export function presetWindow(points,preset,basis='close'){
  return {points:points.filter(p=>p.date>=start),start,end,note:'近年范围以该标的最新数据日为准'};
 }
 async function readJSON(path){const response=await fetch(path,{cache:'no-store'});if(!response.ok)throw new Error(`读取数据失败（${response.status}）：${path}`);return response.json();}
-export async function loadCatalog(){return window.__GUANLAN__?.catalog??readJSON('data/catalog.json');}
-export async function loadManifest(){return window.__GUANLAN__?.manifest??readJSON('data/manifest.json?duration=trading-days');}
+export async function loadCatalog(){return window.__GUANLAN__?.catalog??readJSON('data/catalog.json?v=metals1');}
+export async function loadManifest(){return window.__GUANLAN__?.manifest??readJSON('data/manifest.json?v=metals1');}
 const cache=new Map();
 export async function loadHistory(id){
   if(!cache.has(id))cache.set(id,(async()=>{
-    const payload=window.__GUANLAN__?window.__GUANLAN__.histories[id]:await readJSON(`data/history/${encodeURIComponent(id)}.json`);
+    const payload=window.__GUANLAN__?window.__GUANLAN__.histories[id]:await readJSON(`data/history/${encodeURIComponent(id)}.json?v=metals1`);
     if(!payload?.points?.length)throw new Error('该标的尚未导入历史数据');
     return payload.points;
   })().catch(error=>{cache.delete(id);throw error;}));

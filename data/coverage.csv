@@ -46,11 +46,11 @@ KWEB,KWEB,美元,available,2013-08-01,2026-12-11,3362,yahoo,2021-02-17,否
 NYMEX原油,CL=F,美元/桶,available,2000-08-23,2026-12-11,6605,yahoo,2008-07-11,否
 华宝油气,162411,元,available,2012-06-08,2026-12-11,3376,sina_archive,2014-04-25,否
 XOP,XOP,美元,available,2006-06-22,2026-12-11,5151,yahoo,2013-10-21,否
-伦敦金,XAUUSD,美元/盎司,available,2006-10-26,2026-12-11,5218,sina_global,1980-01-21,是
-伦敦银,XAGUSD,美元/盎司,available,2006-10-26,2026-12-11,5219,sina_global,1980-02-01,是
+伦敦金,XAUUSD,美元/盎司,available,1968-04-01,2026-12-11,15047,lbma / eastmoney / sina_global,1980-01-21,否
+伦敦银,XAGUSD,美元/盎司,available,1968-01-02,2026-12-11,15116,lbma / eastmoney / sina_global,1980-02-01,否
 美元/日元,USDJPY,日元/美元,available,1996-10-30,2026-12-11,7810,yahoo,1982-11-04,是
 100日元/人民币,JPYCNY,元/100日元,available,2003-12-01,2026-12-11,5975,yahoo,2011-09-23,否
-黄金T+D,AUTD,元/克,available,2016-12-16,2026-12-11,2425,sge,2004-08-16,是
+黄金T+D,AUTD,元/克,available,2014-03-05,2026-12-11,3108,eastmoney / sge,2004-08-16,是
 沪金主连,AU0,元/克,available,2008-01-09,2026-12-11,4610,sina_futures,,否
-白银T+D,AGTD,元/千克,available,2016-12-16,2026-12-11,2422,sge,2006-10-30,是
+白银T+D,AGTD,元/千克,available,2014-03-05,2026-12-11,3105,eastmoney / sge,2006-10-30,是
 沪银主连,AG0,元/千克,available,2012-05-10,2026-12-11,3551,sina_futures,,否

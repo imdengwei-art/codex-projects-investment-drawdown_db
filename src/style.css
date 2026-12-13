@@ -561,6 +561,28 @@ summary {
   margin-top: 32px;
   scroll-margin-top: 16px;
 }
+#benchmark-note {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-left: 3px solid #b68737;
+  background: #fcf7ec;
+  color: #755621;
+  padding: 9px 12px;
+  margin: 12px 0;
+  font-size: 13px;
+}
+#benchmark-note label {
+  margin-left: auto;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#use-close {
+  color: inherit;
+  border-color: #d6bb85;
+  font-size: inherit;
+  padding: 4px 10px;
+}
 .chart-card {
   margin-top: 14px;
   padding: 22px;
