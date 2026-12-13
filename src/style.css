@@ -443,6 +443,7 @@ tr:focus-visible td {
 .selected-asset td:first-child {
   box-shadow: inset 3px 0 var(--teal);
 }
+th small { display: block; font-weight: 400; }
 td small {
   display: block;
   margin-top: 3px;
@@ -758,6 +759,7 @@ h4 span {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
 }
 .stage {
+  text-align: left;
   display: grid;
   grid-template-columns: auto 1fr auto;
   align-items: center;
@@ -784,7 +786,7 @@ h4 span {
   grid-column: 3;
   text-align: right;
 }
-.stage > span:not(.stage-number) {
+.stage-duration {
   grid-column: 2;
 }
 footer {
@@ -1022,4 +1024,91 @@ body {
 footer a {
   color: var(--teal);
   text-decoration: underline;
+}
+
+
+/* Interval summaries and chart selection */
+#stage-averages {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.decline {
+  --accent: var(--chart-decline);
+  --wash: #fff6ef;
+}
+.rebound {
+  --accent: var(--chart-rebound);
+  --wash: #f0f6ff;
+}
+.stage-average, #stage-selection {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--wash);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  padding: 13px 16px;
+  font-size: 13px;
+}
+.stage-average {
+  justify-content: space-between;
+  color: var(--muted);
+}
+.stage-average span:first-child, .stage-average b, #selection-text b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.stage-average small {
+  font-size: 12px;
+  font-weight: 400;
+  margin-left: 5px;
+}
+.stage-average b {
+  margin-left: 5px;
+  white-space: nowrap;
+}
+.stage-average span:last-child b { color: var(--ink); }
+.stage:hover:not(:disabled), .stage[aria-pressed="true"] {
+  background: var(--wash);
+  border-color: var(--accent);
+}
+.stage[aria-pressed="true"] { box-shadow: inset 3px 0 var(--accent); }
+.stage:focus-visible { outline-color: var(--accent); }
+#stage-selection {
+  margin-top: 14px;
+  padding-block: 8px;
+  scroll-margin-top: 84px;
+}
+#selection-text {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  margin-right: auto;
+}
+#stage-selection button {
+  color: var(--accent);
+  background: transparent;
+  border: 0;
+  min-height: 30px;
+  padding: 3px 8px;
+}
+#stage-selection button:hover { background: white; }
+#clear-selection { font-size: 19px; }
+#selected-interval {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: no-preference) {
+  #selected-interval {
+    animation: highlight-interval .7s ease-in-out .5s 2;
+  }
+  @keyframes highlight-interval {
+    50% { opacity: .25; }
+  }
+}
+@media (max-width: 1200px) {
+  .stage-average { padding-inline: 10px; gap: 6px; }
+  .stage-average b, .stage-average span:first-child { font-size: 14px; }
 }

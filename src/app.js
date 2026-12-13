@@ -15,8 +15,8 @@ import {
   loadCatalog,
   loadManifest,
   loadHistory,
-  daysBetween,
-} from './data.js?v=9ffc1053316f';
+  stageAverages,
+} from './data.js?v=c5bdefb9024a';
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? '').replace(
@@ -373,7 +373,7 @@ function renderTable() {
  <td class="target-remaining">${[70, 80].map((depth) => remainingMarkup(s?.targets?.[String(depth)], depth)).join('')}</td>
  <td>${fmt(d?.peak.value)}<small>${d?.peak.date ?? '—'}</small></td>
  <td>${fmt(d?.trough.value)}<small>${d?.trough.date ?? '—'}</small></td>
- <td>${d?.days.toLocaleString() ?? '—'} 天</td>
+ <td>${d?.days.toLocaleString() ?? '—'}</td>
  <td class="target-baseline">${fmt(s?.peak?.value)}<small>${s?.peak?.date ?? '—'}</small></td>
  <td class="target-levels">${levelsMarkup(s)}</td>
  <td class="source-info">${m.first ?? '—'} — ${m.last ?? '—'}<small>${esc(sourceName[m.source?.provider] ?? '—')} · ${(m.count ?? 0).toLocaleString()}日</small>${s && isPeriodic(state.tableBasis) ? `<small>${s.basisCount.toLocaleString()} 个${pointName(state.tableBasis)}</small>` : ''}${s ? `<small class="coverage-note">计算起点 ${s.calculationStart ?? '无有效高低价'}${s.excludedOhlcCount ? ` · 排除 ${s.excludedOhlcCount} 日缺失/异常高低价` : ''}</small>` : ''}${custom ? `<small class="coverage-note">${s ? `区间 ${s.start} — ${s.end} · ${s.count.toLocaleString()}日` : '所选日期内无可用日线'}</small>` : ''}${state.tableRange === '2015' && s ? `<small class="coverage-note">${esc(s.note)}</small>` : ''}</td><td>${statusHTML(asset.id)}</td></tr>`;
@@ -387,7 +387,7 @@ function renderAudit() {
     day = m.summaries_by_basis?.intraday?.all,
     v = state.manifest.validation;
   $('#data-audit-body').innerHTML =
-    `<p>${esc($('#updated-at').textContent)}。共 ${state.catalog.length} 个标的，${state.catalog.filter((a) => hasHistory(a.id)).length} 个已入库。标注“早期未齐”表示未覆盖参考图的早期年份。各标的覆盖区间与来源见表格右侧，缺失日线不做模拟补点。同一标的可能已达到 70% 目标、同时临近 80% 目标，两项分别统计。</p><p>上证指数收盘口径：${close?.mdd?.peak.date} 的 ${fmt(close?.mdd?.peak.value)} → ${close?.mdd?.trough.date} 的 ${fmt(close?.mdd?.trough.value)}；日内高低口径：${day?.mdd?.peak.date} 的 ${fmt(day?.mdd?.peak.value)} → ${day?.mdd?.trough.date} 的 ${fmt(day?.mdd?.trough.value)}。两组日期与点位不可混用。</p><p>最新入库点位 ${fmt(close?.latest.value)}，日期 ${close?.latest.date ?? '—'}。${v?.summary ? esc(v.summary) : '页面显示的是已入库行情快照，不是实时逐笔价。'}</p><p>70%目标 = 所选范围最高点 × 30%；80%目标 = 所选范围最高点 × 20%。仍需下跌 = max(0，1 − 目标点位 ÷ 当前点位)；仍需下跌 ≤20% 为临近，当前≤目标为已达到。“目标基准最高点”与“最大回撤峰点”可能属于不同年份，已分别列出。</p><p>“所用时间”专指最大回撤峰值到谷值的自然日数。日内口径只比较跨交易日的先峰后谷；无效或缺失高低价不参与计算，也不以收盘价补造。</p>`;
+    `<p>${esc($('#updated-at').textContent)}。共 ${state.catalog.length} 个标的，${state.catalog.filter((a) => hasHistory(a.id)).length} 个已入库。标注“早期未齐”表示未覆盖参考图的早期年份。各标的覆盖区间与来源见表格右侧，缺失日线不做模拟补点。同一标的可能已达到 70% 目标、同时临近 80% 目标，两项分别统计。</p><p>上证指数收盘口径：${close?.mdd?.peak.date} 的 ${fmt(close?.mdd?.peak.value)} → ${close?.mdd?.trough.date} 的 ${fmt(close?.mdd?.trough.value)}；日内高低口径：${day?.mdd?.peak.date} 的 ${fmt(day?.mdd?.peak.value)} → ${day?.mdd?.trough.date} 的 ${fmt(day?.mdd?.trough.value)}。两组日期与点位不可混用。</p><p>最新入库点位 ${fmt(close?.latest.value)}，日期 ${close?.latest.date ?? '—'}。${v?.summary ? esc(v.summary) : '页面显示的是已入库行情快照，不是实时逐笔价。'}</p><p>70%目标 = 所选范围最高点 × 30%；80%目标 = 所选范围最高点 × 20%。仍需下跌 = max(0，1 − 目标点位 ÷ 当前点位)；仍需下跌 ≤20% 为临近，当前≤目标为已达到。“目标基准最高点”与“最大回撤峰点”可能属于不同年份，已分别列出。</p><p>峰谷用时按标的实际日线记录统计交易日，不计起点，计入终点。日内口径只比较跨交易日的先峰后谷；无效或缺失高低价不参与计算，也不以收盘价补造。</p>`;
 }
 let plan,
   planLoading = false;
@@ -465,7 +465,66 @@ function chartSignals(raw, points, start, end) {
     .join('');
   return groups;
 }
+function renderAverages(declines, rises) {
+  const panel = $('#stage-averages');
+  panel.hidden = false;
+  function block(type, intervals, field, label) {
+    const mean = stageAverages(intervals, field);
+    const change = mean.change === null ? '—' : (mean.change > 0 ? '+' : '') + pct(mean.change);
+    const duration = mean.days === null ? '—' : fmt(mean.days, 2) + ' 个交易日';
+    const sample = mean.changeCount === mean.count ? '' : ` · 幅度可算 ${mean.changeCount} 段`;
+    return `<div class="stage-average ${type}">
+        <span>${type === 'decline' ? '↘' : '↗'} ${label} <small>${mean.count} 段${sample}</small></span>
+        <span>平均${label === '下跌' ? '跌幅' : '涨幅'} <b>${change}</b></span>
+        <span>平均用时 <b>${duration}</b></span>
+      </div>`;
+  }
+  panel.innerHTML = block('decline', declines, 'drawdown', '下跌') + block('rebound', rises, 'gain', '上涨');
+}
+
+function clearSelection() {
+  $('#stage-selection').hidden = true;
+  $('#selection-text').textContent = '';
+  $('#selected-interval')?.remove();
+  $('.stage[aria-pressed="true"]')?.setAttribute('aria-pressed', 'false');
+}
+const scrollBehavior = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth';
+
+function locateStage(card, stage, { x, y, top, bottom }) {
+  clearSelection();
+  card.setAttribute('aria-pressed', 'true');
+  const { start, end, days, change, type } = stage;
+  const from = x(start), to = x(end), middle = (from + to) / 2;
+  const width = Math.max(6, to - from);
+  const wrap = $('.plot-wrap');
+  const panel = $('#stage-selection');
+  panel.className = type;
+  panel.hidden = false;
+  $('#selection-text').innerHTML =
+    `<b>${card.querySelector('.stage-number').textContent} · ${type === 'decline' ? '下跌' : '反弹'} ${change}</b>
+      <span>${start.date}　${fmt(start.value)}　→　${end.date}　${fmt(end.value)}</span>
+      <span>${days.toLocaleString()} 个交易日</span>`;
+  // Always draw the selected endpoints, even if the overall stage layer is off.
+  $('#plot').insertAdjacentHTML('beforeend', `
+    <g id="selected-interval" class="${type}" pointer-events="none">
+      <rect x="${middle - width / 2}" width="${width}" y="${top}" height="${bottom - top}" fill="currentColor" opacity=".13"/>
+      <path d="M${from} ${top}V${bottom}M${to} ${top}V${bottom}" stroke="currentColor" stroke-dasharray="3 3" opacity=".7"/>
+      <path d="M${middle - 7} ${top - 15}h14l-7 10Z" fill="currentColor"/>
+      <line x1="${from}" y1="${y(start)}" x2="${to}" y2="${y(end)}" stroke="currentColor" stroke-width="3"/>
+      ${[start,end].map(p=>`<circle cx="${x(p)}" cy="${y(p)}" r="7" fill="none" stroke="white" stroke-width="5"/>
+        <circle cx="${x(p)}" cy="${y(p)}" r="7" fill="none" stroke="currentColor" stroke-width="2.5"/>`).join('')}
+    </g>`);
+  $('#tooltip').style.display='none';
+  $('#crosshair').setAttribute('visibility','hidden');
+  wrap.scrollLeft = middle - wrap.clientWidth / 2;
+  $('#back-to-stage').focus({preventScroll:true});
+  panel.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
+}
+
 function clearPlot(message, title = '暂未取得历史数据') {
+  clearSelection();
+  $('#stage-averages').hidden = true;
+  $('#stage-list').onclick = null;
   clearSignals();
   $('#drawdown-summary').hidden = true;
   $('#drawdown-summary').textContent = '';
@@ -600,6 +659,7 @@ function renderChart() {
     $('#export-chart').disabled = true;
     return;
   }
+  clearSelection();
   state.visible = points;
   $('#range-error').textContent = '';
   $('.plot-wrap .chart-empty')?.remove();
@@ -607,11 +667,11 @@ function renderChart() {
   $('#export-chart').disabled = false;
   const asset = assetById(state.asset),
     m = meta(state.asset),
-    dd = maximumDrawdown(points, state.chartBasis),
+    dd = maximumDrawdown(raw, state.chartBasis),
     threshold = Number($('#decline-threshold').value),
     recovery = Number($('#recovery-threshold').value),
-    ss = stages(points, threshold, recovery, state.chartBasis),
-    rs = rebounds(points, threshold, recovery, state.chartBasis),
+    ss = stages(raw, threshold, recovery, state.chartBasis),
+    rs = rebounds(raw, threshold, recovery, state.chartBasis),
     showDecline = $('#decline-toggle').checked,
     showRebound = $('#rebound-toggle').checked,
     showMax = showDecline && $('#max-toggle').checked && dd,
@@ -638,7 +698,7 @@ function renderChart() {
       : 'chart-summary-neutral';
   $('#chart-summary').innerHTML =
     showDecline && dd
-      ? `<span class="summary-label">所选区间最大回撤</span><strong>${pct(dd.drawdown)}</strong><span>${dd.peak.date} <i>→</i> ${dd.trough.date}</span><span class="summary-days">所用 ${dd.days.toLocaleString()} 天</span>`
+      ? `<span class="summary-label">所选区间最大回撤</span><strong>${pct(dd.drawdown)}</strong><span>${dd.peak.date} <i>→</i> ${dd.trough.date}</span><span class="summary-days">用时 ${dd.days.toLocaleString()} 个交易日</span>`
       : showRebound
         ? '<span class="rebound-color">反弹区间</span><span>以所选口径的阶段谷底为基准，标记至后续阶段高点。</span>'
         : showDecline && !dd
@@ -661,7 +721,7 @@ function renderChart() {
     ),
     maxValue = points.reduce(
       (n, p) => Math.max(n, p.value),
-      Math.max(dd?.peak.value ?? -Infinity, ...rs.map((r) => r.peak.value)),
+      Math.max(dd?.peak.value ?? -Infinity, ...ss.map((s) => s.peak.value), ...rs.map((r) => r.peak.value)),
     ),
     span = maxValue - minValue || Math.max(Math.abs(maxValue) * 0.1, 1),
     min = minValue - span * 0.13,
@@ -695,7 +755,7 @@ function renderChart() {
   }
   const dateTicks = Math.max(
     1,
-    Math.min(7, Math.floor((W - L - R) / 90), daysBetween(points[0].date, points.at(-1).date)),
+    Math.min(7, Math.floor((W - L - R) / 90), points.length - 1),
   );
   for (let i = 0; i <= dateTicks; i++) {
     const stamp = first + ((last - first) * i) / dateTicks,
@@ -833,15 +893,24 @@ function renderChart() {
         }))
       : []),
   ].sort((a, b) => a.start.date.localeCompare(b.start.date));
-  $('#stage-count').textContent = `${records.length} 段`;
-  $('#stage-list').innerHTML = records.length
-    ? records
-        .map(
-          (s, i) =>
-            `<div class="stage ${s.type}"><span class="stage-number">${String(i + 1).padStart(2, '0')}</span><div><b>${s.type === 'decline' ? '↘ 下跌' : '↗ 反弹'} · ${s.start.date.slice(0, 4)} — ${s.end.date.slice(0, 4)}</b><small>${s.start.date} → ${s.end.date}</small></div><strong>${s.change}</strong><span>${s.days.toLocaleString()} 天</span><em>${s.status}</em></div>`,
-        )
-        .join('')
+  renderAverages(ss, rs);
+  $('#stage-count').textContent = `显示 ${records.length} / ${ss.length + rs.length} 段`;
+  const list = $('#stage-list');
+  list.innerHTML = records.length
+    ? records.map((s, i) => `
+      <button type="button" class="stage ${s.type}" data-index="${i}" aria-controls="plot" aria-pressed="false">
+        <span class="stage-number">${String(i + 1).padStart(2, '0')}</span>
+        <span class="stage-dates"><b>${s.type === 'decline' ? '↘ 下跌' : '↗ 反弹'} · ${s.start.date.slice(0, 4)} — ${s.end.date.slice(0, 4)}</b>
+        <small>${s.start.date} → ${s.end.date}</small></span>
+        <strong>${s.change}</strong>
+        <span class="stage-duration">${s.days.toLocaleString()} 个交易日</span>
+        <em>${s.status}</em>
+      </button>`).join('')
     : '<p class="empty">当前展示项和阈值下，没有符合条件的阶段区间。</p>';
+  list.onclick = event => {
+    const card = event.target.closest('button.stage');
+    if (card) locateStage(card, records[Number(card.dataset.index)], { x, y, top: T, bottom: H - B });
+  };
   $('#visible-period').textContent =
     `${points[0].date} — ${points.at(-1).date} · ${points.length.toLocaleString()} 个${pointName(state.chartBasis)}`;
   $('#chart-source').textContent =
@@ -906,6 +975,15 @@ function renderChart() {
 }
 function bind() {
   setupFloatingHeader();
+  $('#back-to-stage').onclick = () => {
+    const card = $('.stage[aria-pressed="true"]');
+    card?.focus({preventScroll: true});
+    card?.scrollIntoView({block: 'center', behavior: scrollBehavior()});
+  };
+  $('#clear-selection').onclick = clearSelection;
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !$('#stage-selection').hidden) clearSelection();
+  });
   for (const id of ['#longwin-buy', '#longwin-sell', '#longwin-scope']) $(id).onchange = changeSignals;
   let plotWidth = $('.plot-wrap').clientWidth;
   new ResizeObserver(([entry]) => {
@@ -1030,7 +1108,7 @@ function bind() {
         '最大回撤峰值',
         '最大回撤谷值日期',
         '最大回撤谷值',
-        '所用自然日',
+        '所用交易日',
         '目标基准最高点',
         '目标基准日期',
         '跌70%目标点位',

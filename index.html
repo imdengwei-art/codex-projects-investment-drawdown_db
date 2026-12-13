@@ -7,7 +7,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b4545'/%3E%3Cpath d='M4 16Q10 3 16 11T28 8M4 23Q10 10 16 18T28 15' fill='none' stroke='%2388efcf' stroke-width='3'/%3E%3C/svg%3E"
     />
     <title>观澜 · 指数回撤监控</title>
-    <link rel="stylesheet" href="src/style.css?v=7a8264d3d487" />
+    <link rel="stylesheet" href="src/style.css?v=ab2af6a559e4" />
   </head>
   <body>
     <svg aria-hidden="true" class="sprite">
@@ -165,7 +165,7 @@
                   <th>距目标仍需下跌</th>
                   <th id="peak-heading">回撤峰点</th>
                   <th id="trough-heading">回撤谷点</th>
-                  <th>峰谷用时</th>
+                  <th>峰谷用时<small>交易日</small></th>
                   <th>目标基准最高点</th>
                   <th>目标点位</th>
                   <th>历史覆盖 / 来源</th>
@@ -176,7 +176,7 @@
             </table>
           </div>
           <div class="table-footer">
-            <span>点击行查看对应口径走势 · 所用时间为峰值至谷值的自然日数 · 缺失高低价不使用收盘价代替</span>
+            <span>点击行查看对应口径走势 · 峰谷用时按交易日统计，不计起点，计入终点 · 缺失高低价不使用收盘价代替</span>
             <div class="pagination">
               <button id="previous-page" aria-label="上一页">←</button><span id="page-label"></span
               ><button id="next-page" aria-label="下一页">→</button>
@@ -262,6 +262,11 @@
           <div id="range-error" role="alert"></div>
           <div id="chart-summary"></div>
           <div id="drawdown-summary" role="status" aria-live="polite" hidden></div>
+          <div id="stage-selection" hidden>
+            <span id="selection-text" role="status"></span>
+            <button type="button" id="back-to-stage">返回记录 ↓</button>
+            <button type="button" id="clear-selection" aria-label="取消区间高亮">×</button>
+          </div>
           <div class="plot-wrap">
             <svg id="plot" viewBox="0 0 1120 430" role="img" aria-label="历史走势与下跌反弹区间"></svg>
             <div id="tooltip"></div>
@@ -274,13 +279,15 @@
           <div id="chart-quality" class="chart-quality"></div>
           <div class="stage-heading">
             <h4>阶段区间记录 <span id="stage-count"></span></h4>
-            <span>谷底反弹达到阈值后分段</span>
+            <span>点击区间卡片可在走势图上定位</span>
           </div>
+          <div id="stage-averages" aria-live="polite" hidden></div>
           <div id="stage-list"></div>
         </div>
       </section>
       <footer id="method">
         <div><h2>数据与口径</h2></div>
+        <p>区间用时按标的实际日线计数，不计起点，计入终点。周、月收盘只改变峰谷的选取，用时仍按交易日统计。缺少日线的日期不补计。阶段均值按所选范围和阈值，对每段等权计算；下跌含尚未确认反弹的区间，上涨按谷底至后续高点的反弹计算。非正谷底的反弹仅计入平均用时。图例开关只筛选图中标记与下方记录，均值始终显示两个方向。</p>
         <p>
           长赢 150 使用<a
             href="https://github.com/xc-liu-xc/longwin-tracker/blob/67197ed44ee5326942ddc01c9d1a296cfd239a95/docs/data.json"
@@ -296,6 +303,6 @@
         </p>
       </footer>
     </main>
-    <script type="module" src="src/app.js?v=fae2761b4967"></script>
+    <script type="module" src="src/app.js?v=bc0916125155"></script>
   </body>
 </html>

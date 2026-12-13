@@ -1,5 +1,4 @@
 // All calculations use full, un-interpolated source observations.
-const DAY=86400000;
 export const PRICE_BASES=['close','intraday','weekly','monthly'];
 export const isPeriodic=basis=>basis==='weekly'||basis==='monthly';
 export function periodCloses(points,basis){
@@ -13,7 +12,31 @@ export function periodCloses(points,basis){
  return [...periods.values()];
 }
 const annualBasis=basis=>({intraday:'日内',close:'收盘',weekly:'周收盘',monthly:'月收盘'})[basis];
-export const daysBetween=(a,b)=>Math.round((Date.parse(b)-Date.parse(a))/DAY);
+// Count observations in (start, end] on the full daily series, including
+// days that are ineligible as intraday extrema. Never count sampled weeks/months.
+function tradingDays(points, start, end) {
+  function through(date) {
+    let lo = 0, hi = points.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (points[mid].date <= date) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+  return through(end) - through(start);
+}
+
+export function stageAverages(intervals, field) {
+  const changes = intervals.map(s => s[field]).filter(Number.isFinite);
+  const mean = values => values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
+  return {
+    count: intervals.length,
+    changeCount: changes.length,
+    change: mean(changes),
+    days: mean(intervals.map(s => s.days)),
+  };
+}
 export function eligible(points,basis='close'){
  if(!PRICE_BASES.includes(basis))throw Error('Unknown price basis '+basis);
  return isPeriodic(basis)?periodCloses(points,basis):basis==='close'?points:points.filter(p=>['high','low','value'].every(k=>Number.isFinite(p[k]))&&p.low<=p.value+1e-7&&p.high>=p.value-1e-7&&p.low<=p.high);
@@ -25,10 +48,11 @@ export function maximumDrawdown(points,basis='close'){
  for(const p of bars){
   const high=at(p,basis,'high'),low=at(p,basis,'low');
   if(basis!=='intraday'&&high.value>0&&(!peak||high.value>peak.value))peak=high;
-  if(peak){const drawdown=low.value/peak.value-1;if(drawdown<=0&&(!best||drawdown<best.drawdown))best={peak,trough:low,drawdown,days:daysBetween(peak.date,low.date)};}
+  if(peak){const drawdown=low.value/peak.value-1;if(drawdown<=0&&(!best||drawdown<best.drawdown))best={peak,trough:low,drawdown};}
   if(basis==='intraday'&&high.value>0&&(!peak||high.value>peak.value))peak=high;
  }
- return best??(peak?{peak,trough:peak,drawdown:0,days:0}:null);
+ if(best)return {...best,days:tradingDays(points,best.peak.date,best.trough.date)};
+ return (peak?{peak,trough:peak,drawdown:0,days:0}:null);
 }
 export function drawdownSeries(points,basis='close'){
  const result=[];let peak=null;
@@ -63,11 +87,11 @@ export function stages(points,threshold=.15,recovery=.2,basis='close'){
    if(newTrough)trough=low;
    const recovered=trough.value>0?high.value>=trough.value*(1+recovery):high.value>0;
    if(recovered&&!(basis==='intraday'&&newTrough)){
-    result.push({peak,trough,drawdown:trough.value/peak.value-1,days:daysBetween(peak.date,trough.date),ongoing:false,nonpositiveBase:trough.value<=0});peak=high;trough=low;falling=false;
+    result.push({peak,trough,drawdown:trough.value/peak.value-1,days:tradingDays(points,peak.date,trough.date),ongoing:false,nonpositiveBase:trough.value<=0});peak=high;trough=low;falling=false;
    }
   }
  }
- if(falling)result.push({peak,trough,drawdown:trough.value/peak.value-1,days:daysBetween(peak.date,trough.date),ongoing:true,nonpositiveBase:trough.value<=0});
+ if(falling)result.push({peak,trough,drawdown:trough.value/peak.value-1,days:tradingDays(points,peak.date,trough.date),ongoing:true,nonpositiveBase:trough.value<=0});
  return result;
 }
 export function rebounds(points,threshold=.15,recovery=.2,basis='close'){
@@ -76,7 +100,7 @@ export function rebounds(points,threshold=.15,recovery=.2,basis='close'){
   const end=declines[i+1]?.peak.date??points.at(-1).date;
   const candidates=bars.filter(p=>(basis==='intraday'?p.date>stage.trough.date:p.date>=stage.trough.date)&&p.date<=end).map(p=>at(p,basis,'high'));
   const peak=candidates.reduce((best,p)=>p.value>best.value?p:best,stage.trough),gain=stage.trough.value>0?peak.value/stage.trough.value-1:null;
-  return (gain!==null&&gain>=recovery)||(gain===null&&peak.value>0)?[{trough:stage.trough,peak,gain,days:daysBetween(stage.trough.date,peak.date),nonpositiveBase:gain===null}]:[];
+  return (gain!==null&&gain>=recovery)||(gain===null&&peak.value>0)?[{trough:stage.trough,peak,gain,days:tradingDays(points,stage.trough.date,peak.date),nonpositiveBase:gain===null}]:[];
  });
 }
 export function since2015(points,basis='close'){
@@ -117,7 +141,7 @@ export function presetWindow(points,preset,basis='close'){
 }
 async function readJSON(path){const response=await fetch(path,{cache:'no-store'});if(!response.ok)throw new Error(`读取数据失败（${response.status}）：${path}`);return response.json();}
 export async function loadCatalog(){return window.__GUANLAN__?.catalog??readJSON('data/catalog.json');}
-export async function loadManifest(){return window.__GUANLAN__?.manifest??readJSON('data/manifest.json');}
+export async function loadManifest(){return window.__GUANLAN__?.manifest??readJSON('data/manifest.json?duration=trading-days');}
 const cache=new Map();
 export async function loadHistory(id){
   if(!cache.has(id))cache.set(id,(async()=>{
