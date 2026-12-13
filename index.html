@@ -2,13 +2,12 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230b4545'/%3E%3Cpath d='M4 16Q10 3 16 11T28 8M4 23Q10 10 16 18T28 15' fill='none' stroke='%2388efcf' stroke-width='3'/%3E%3C/svg%3E"
     />
     <title>观澜 · 指数回撤监控</title>
-    <link rel="stylesheet" href="src/style.css?v=c834e0c9e69a" />
+    <link rel="stylesheet" href="src/style.css?v=7a8264d3d487" />
   </head>
   <body>
     <svg aria-hidden="true" class="sprite">
@@ -149,7 +148,7 @@
                 <option value="drawdown">最大回撤 ↓</option>
               </select>
             </div>
-            <span class="scroll-hint">横滑查看更多列 →</span>
+            <span class="scroll-hint">横向滚动查看更多列 →</span>
           </div>
           <div class="table-context">
             <span id="table-period"></span
@@ -250,6 +249,16 @@
               </select></label
             ><span id="period-method-hint">2015模式从当年所选口径高点起算 · 走势线保留每日收盘</span>
           </div>
+          <div class="plan-tools" role="group" aria-label="长赢150交易标记">
+            <strong>长赢 150</strong>
+            <label class="buy"><input type="checkbox" id="longwin-buy" autocomplete="off" />买入点</label>
+            <label class="sell"><input type="checkbox" id="longwin-sell" autocomplete="off" />卖出点</label>
+            <select id="longwin-scope" aria-label="长赢150交易范围">
+              <option value="matched">仅对应标的</option>
+              <option value="all">全计划对照</option>
+            </select>
+            <span id="plan-status" role="status"></span>
+          </div>
           <div id="range-error" role="alert"></div>
           <div id="chart-summary"></div>
           <div id="drawdown-summary" role="status" aria-live="polite" hidden></div>
@@ -258,6 +267,10 @@
             <div id="tooltip"></div>
           </div>
           <div class="chart-foot"><span id="visible-period"></span><span id="chart-source"></span></div>
+          <details id="plan-details" hidden>
+            <summary>长赢 150 · 区间操作明细</summary>
+            <div class="plan-list"></div>
+          </details>
           <div id="chart-quality" class="chart-quality"></div>
           <div class="stage-heading">
             <h4>阶段区间记录 <span id="stage-count"></span></h4>
@@ -269,10 +282,20 @@
       <footer id="method">
         <div><h2>数据与口径</h2></div>
         <p>
+          长赢 150 使用<a
+            href="https://github.com/xc-liu-xc/longwin-tracker/blob/67197ed44ee5326942ddc01c9d1a296cfd239a95/docs/data.json"
+            target="_blank"
+            rel="noopener noreferrer"
+            >且慢 150 份计划公开存档</a
+          >中的调仓信号（2015-08-03 至 2026-11-25，275 个调仓日，买入 274 笔、卖出 160
+          笔）。“仅对应标的”按基金代码或跟踪基准匹配（63 只基金中有 27 只对应看板的 19
+          个标的）；全计划对照将所有基金操作投影到当前图表，仅供比较时点。点位取所选行情的收盘值，不代表个人成交价。周、月图按周期末收盘点合并，原始日期与当日收盘见明细。双色圆点表示同期既有买入也有卖出。缺少当日行情时只列明细。
+        </p>
+        <p>
           口径：可切换日内高低（默认）、日收盘、周收盘价与月收盘价。周按周一至周日、月按自然月分组，取区间内最后交易日收盘；未结束的末周期按截至日快照暂估，图表与导出使用对应周期数据。日内模式仅比较不同交易日的先峰后谷，不假定同一天高低价的先后。2015模式从该年所选口径高点起算；高低价缺失会明确提示。70%/80%目标基于所选范围的可用最高点，与最大回撤那一段的峰值可能不同。仍需跌幅以当前点位为分母；≤20%为临近，当前≤目标为已达。快照预警不是实时推送，市场未收盘时当日价格为暂估值。指数、全收益、ETF、现货、T+D、期货主连分别保留代码和单位，未抓取成功的标的不填模拟数据。主连换月可能产生跳空；谷底≤0时反弹百分比不定义。数据仅供研究。
         </p>
       </footer>
     </main>
-    <script type="module" src="src/app.js?v=676805e55d7e"></script>
+    <script type="module" src="src/app.js?v=fae2761b4967"></script>
   </body>
 </html>

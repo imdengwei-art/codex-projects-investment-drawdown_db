@@ -1,3 +1,4 @@
+import { groupSignals, signalDots } from './longwin.js?v=6785c2b63c64';
 import {
   maximumDrawdown,
   drawdownSeries,
@@ -367,7 +368,7 @@ function renderTable() {
               : '此范围无可用记录';
         return `<tr class="${state.asset === asset.id ? 'selected-asset' : ''} ${hasHistory(asset.id) ? '' : 'unavailable-row'}" ${hasHistory(asset.id) ? `data-asset="${asset.id}" data-alert-state="${s?.alert ?? 'unavailable'}" tabindex="0" role="button" aria-label="查看${esc(asset.name)}走势"` : ''}><td><b>${esc(asset.name)}</b><small>${esc(asset.code)} · ${esc(asset.group)}</small></td>
  <td class="strong decline-value">${pct(d?.drawdown)}${d ? `<div class="bar"><div style="width:${Math.min(100, -d.drawdown * 100)}%"></div></div>` : `<small class="calculation-note">${reason}</small>`}</td>
- <td class="latest"><b>${fmt(latest?.value)}</b><small>${latest?.date ?? '—'}<span> · ${esc(asset.unit)}</span></small></td>
+ <td class="latest"><b>${fmt(latest?.value)}</b><small>${latest?.date ?? '—'} · ${esc(asset.unit)}</small></td>
  <td class="target-alerts">${[70, 80].map((depth) => alertMarkup(s?.targets?.[String(depth)], depth)).join('')}</td>
  <td class="target-remaining">${[70, 80].map((depth) => remainingMarkup(s?.targets?.[String(depth)], depth)).join('')}</td>
  <td>${fmt(d?.peak.value)}<small>${d?.peak.date ?? '—'}</small></td>
@@ -388,7 +389,84 @@ function renderAudit() {
   $('#data-audit-body').innerHTML =
     `<p>${esc($('#updated-at').textContent)}。共 ${state.catalog.length} 个标的，${state.catalog.filter((a) => hasHistory(a.id)).length} 个已入库。标注“早期未齐”表示未覆盖参考图的早期年份。各标的覆盖区间与来源见表格右侧，缺失日线不做模拟补点。同一标的可能已达到 70% 目标、同时临近 80% 目标，两项分别统计。</p><p>上证指数收盘口径：${close?.mdd?.peak.date} 的 ${fmt(close?.mdd?.peak.value)} → ${close?.mdd?.trough.date} 的 ${fmt(close?.mdd?.trough.value)}；日内高低口径：${day?.mdd?.peak.date} 的 ${fmt(day?.mdd?.peak.value)} → ${day?.mdd?.trough.date} 的 ${fmt(day?.mdd?.trough.value)}。两组日期与点位不可混用。</p><p>最新入库点位 ${fmt(close?.latest.value)}，日期 ${close?.latest.date ?? '—'}。${v?.summary ? esc(v.summary) : '页面显示的是已入库行情快照，不是实时逐笔价。'}</p><p>70%目标 = 所选范围最高点 × 30%；80%目标 = 所选范围最高点 × 20%。仍需下跌 = max(0，1 − 目标点位 ÷ 当前点位)；仍需下跌 ≤20% 为临近，当前≤目标为已达到。“目标基准最高点”与“最大回撤峰点”可能属于不同年份，已分别列出。</p><p>“所用时间”专指最大回撤峰值到谷值的自然日数。日内口径只比较跨交易日的先峰后谷；无效或缺失高低价不参与计算，也不以收盘价补造。</p>`;
 }
+let plan,
+  planLoading = false;
+const planEnabled = () => $('#longwin-buy').checked || $('#longwin-sell').checked;
+function clearSignals() {
+  $('#plan-status').textContent = '';
+  $('#plan-details').hidden = true;
+  $('.plan-list').replaceChildren();
+}
+async function changeSignals() {
+  if (planEnabled() && !plan) {
+    if (planLoading) return;
+    planLoading = true;
+    $('#plan-status').textContent = '读取调仓记录…';
+    try {
+      const res = await fetch('data/longwin150.json?v=99c60b5c02e9', { cache: 'no-store' });
+      if (!res.ok) throw Error();
+      const payload = await res.json();
+      if (payload.plan !== '长赢指数投资计划-150份' || !payload.orders?.length) throw Error();
+      plan = payload;
+    } catch {
+      if (planEnabled()) {
+        $('#longwin-buy').checked = $('#longwin-sell').checked = false;
+        $('#plan-status').textContent = '调仓记录加载失败，请重新勾选重试。';
+      }
+      return;
+    } finally {
+      planLoading = false;
+    }
+  }
+  if (state.visible.length) renderChart();
+  else clearSignals();
+}
+function chartSignals(raw, points, start, end) {
+  clearSignals();
+  if (!planEnabled() || !plan) return new Map();
+  const scope = $('#longwin-scope').value;
+  const { groups, rows, missing } = groupSignals(plan, {
+    assetId: state.asset,
+    scope,
+    buy: $('#longwin-buy').checked,
+    sell: $('#longwin-sell').checked,
+    start,
+    end,
+    raw,
+    points,
+  });
+  const status = $('#plan-status');
+  if (!rows.length) {
+    const related =
+      scope === 'matched' && plan.orders.filter((r) => plan.funds[r.code].asset === state.asset);
+    if (related && !related.length) status.textContent = '该标的暂无对应基金，可切换至「全计划对照」';
+    else if (related && related.at(-1).date < state.points[0].date)
+      status.textContent = '对应操作早于行情起点，无法标记';
+    else status.textContent = '本区间无所选方向的操作';
+    return groups;
+  }
+  const buys = rows.filter((r) => r.side === 'buy').length;
+  const summary = [
+    buys && `买入 ${buys} 笔`,
+    rows.length > buys && `卖出 ${rows.length - buys} 笔`,
+    `${groups.size} 个标记`,
+    missing && `${missing} 笔无当日行情`,
+    scope === 'all' && '全部基金操作，仅对照时间',
+    isPeriodic(state.chartBasis) ? '按周期末收盘合并' : '按信号日收盘标记',
+  ];
+  status.textContent = summary.filter(Boolean).join(' · ');
+  $('#plan-details').hidden = false;
+  $('.plan-list').innerHTML = rows
+    .reverse()
+    .map(
+      (r) =>
+        `<div><time>${esc(r.date)}</time><b class="${r.side}">${r.side === 'buy' ? '买入' : '卖出'} ${r.units} 份</b><span>${esc(r.code)}　${esc(r.name)}</span><span>${esc(assetById(state.asset).name)} · ${r.day ? '收盘 ' + fmt(r.day.value) : '无当日行情'}</span></div>`,
+    )
+    .join('');
+  return groups;
+}
 function clearPlot(message, title = '暂未取得历史数据') {
+  clearSignals();
   $('#drawdown-summary').hidden = true;
   $('#drawdown-summary').textContent = '';
   $('#plot').innerHTML = '';
@@ -569,11 +647,10 @@ function renderChart() {
   const plot = $('#plot'),
     allLabels = $('#all-labels').checked;
   const width = $('.plot-wrap').clientWidth;
-  const W = Math.max(width, allLabels ? 1120 : 250),
-    compact = W < 650;
-  const H = compact ? 310 : Math.min(460, Math.max(350, W * 0.36)),
-    L = compact ? 48 : 68,
-    R = showAmplitudePlot ? 69 : compact ? 14 : 38,
+  const W = allLabels ? Math.max(width, 1120) : width;
+  const H = Math.min(460, Math.max(350, W * 0.36)),
+    L = 68,
+    R = showAmplitudePlot ? 69 : 38,
     T = 36,
     B = 38;
   plot.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -600,9 +677,15 @@ function renderChart() {
       Math.ceil(amplitudeDepth / amplitudeStep - 1e-12) * amplitudeStep,
     ),
     amplitudeY = (p) => T + (-p.value / amplitudeFloor) * (H - T - B);
-  const path = drawingPoints(points)
-    .map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)},${y(p).toFixed(2)}`)
-    .join(' ');
+  const signals = chartSignals(raw, points, start, end);
+  const linePoints = drawingPoints(points);
+  // Preserve the exact marked observations when sampling a long price history.
+  if (signals.size && linePoints !== points) {
+    const drawn = new Set(linePoints.map((p) => p.date));
+    for (const { point } of signals.values()) if (!drawn.has(point.date)) linePoints.push(point);
+    linePoints.sort((a, b) => a.date.localeCompare(b.date));
+  }
+  const path = linePoints.map((p, i) => `${i ? 'L' : 'M'}${x(p).toFixed(2)},${y(p).toFixed(2)}`).join(' ');
   let svg =
     '<defs><linearGradient id="fill" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#11947e" stop-opacity=".14"/><stop offset="1" stop-color="#11947e" stop-opacity=".012"/></linearGradient></defs>';
   for (let i = 0; i <= 4; i++) {
@@ -637,7 +720,7 @@ function renderChart() {
     svg += `<text class="drawdown-axis-title" x="${W - R + 4}" y="${T - 16}">回撤幅度</text>`;
   }
   svg += `<path class="price-line" d="${path}"/>`;
-  // Keep all intervals on the plot. In the compact view, annotate the largest moves first.
+  // Keep all intervals on the plot. By default, annotate the largest moves first.
   const labels = [],
     candidates = [];
   function label(point, text, type, below, project = y, required = false) {
@@ -664,7 +747,7 @@ function renderChart() {
     return `<g class="change-label ${type}-label"><text class="${required ? 'turning-label' : ''}" x="${cx}" y="${cy + 4}" text-anchor="middle">${esc(text)}</text></g>`;
   }
   function interval(start, end, type, extra = '') {
-    const radius = extra ? 4 : compact ? 1.8 : 3;
+    const radius = extra ? 4 : 3;
     return `<g class="${type}-mark ${extra}"><line class="interval-line" x1="${x(start)}" y1="${y(start)}" x2="${x(end)}" y2="${y(end)}"/><circle class="interval-point" cx="${x(start)}" cy="${y(start)}" r="${radius}"/><circle class="interval-point" cx="${x(end)}" cy="${y(end)}" r="${radius}"/></g>`;
   }
   let annotations = '';
@@ -708,11 +791,10 @@ function renderChart() {
       [dd.peak, '峰值'],
       [dd.trough, '谷值'],
     ]) {
-      const text = name + ' ' + fmt(p.value) + (compact ? '' : ' · ' + p.date);
+      const text = name + ' ' + fmt(p.value) + ' · ' + p.date;
       annotations += label(p, text, 'decline', p === dd.trough, y, true);
     }
-    if (!showStages && !compact)
-      annotations += label(dd.trough, `最大回撤 ${pct(dd.drawdown)}`, 'decline', false);
+    if (!showStages) annotations += label(dd.trough, `最大回撤 ${pct(dd.drawdown)}`, 'decline', false);
   }
   const maxLabels = Math.floor((W - L - R) / 135);
   for (const c of candidates.sort((a, b) => b.size - a.size)) {
@@ -722,7 +804,8 @@ function renderChart() {
   }
   svg +=
     annotations +
-    `<line id="crosshair" y1="${T}" y2="${H - B}" stroke="#708984" stroke-dasharray="3 4" visibility="hidden"/>`;
+    signalDots(signals, x, y) +
+    `<line id="crosshair" pointer-events="none" y1="${T}" y2="${H - B}" stroke="#708984" stroke-dasharray="3 4" visibility="hidden"/>`;
   $('#plot').innerHTML = svg;
   $('#plot').setAttribute(
     'aria-label',
@@ -762,7 +845,7 @@ function renderChart() {
   $('#visible-period').textContent =
     `${points[0].date} — ${points.at(-1).date} · ${points.length.toLocaleString()} 个${pointName(state.chartBasis)}`;
   $('#chart-source').textContent =
-    `${sourceName[m.source?.provider] ?? '—'} · ${m.source?.symbol ?? asset.code} · ${asset.unit}${W > width ? ' · 横滑查看全图' : ''}`;
+    `${sourceName[m.source?.provider] ?? '—'} · ${m.source?.symbol ?? asset.code} · ${asset.unit}${W > width ? ' · 横向滚动查看全图' : ''}`;
   const scope = summary(raw, 'all', state.chartBasis);
   const notes = [
     asset.note,
@@ -786,7 +869,8 @@ function renderChart() {
   $('#plot').onpointermove = (e) => {
     const rect = $('#plot').getBoundingClientRect(),
       sx = ((e.clientX - rect.left) / rect.width) * W,
-      point = points.reduce((a, b) => (Math.abs(x(a) - sx) < Math.abs(x(b) - sx) ? a : b)),
+      hovered = signals.get(e.target.dataset.date),
+      point = hovered?.point ?? points.reduce((a, b) => (Math.abs(x(a) - sx) < Math.abs(x(b) - sx) ? a : b)),
       line = $('#crosshair');
     line.setAttribute('x1', x(point));
     line.setAttribute('x2', x(point));
@@ -800,8 +884,21 @@ function renderChart() {
       wrap.scrollLeft + Math.max(0, Math.min(wrap.clientWidth - 215, e.clientX - wrapRect.left + 12)) + 'px';
     tip.style.top = '45px';
     tip.innerHTML = `${point.date}<br><b>${esc(asset.name)} ${fmt(point.value)}</b><br><small>${isPeriodic(state.chartBasis) ? basisName(state.chartBasis) : '日线值'} · ${esc(asset.unit)}</small>${showAmplitude ? `<br><span class="drawdown-tooltip">回撤幅度 ${pct(amplitude?.value)}</span>${Number.isFinite(amplitude?.value) ? `<br><small>基准峰点 ${amplitude.peak.date} · ${fmt(amplitude.peak.value)}</small>` : ''}` : ''}`;
+    const group = signals.get(point.date);
+    if (group) {
+      const lines = group.rows
+        .slice(0, 4)
+        .map(
+          (r) =>
+            `<div class="trade-tip">${r.side === 'buy' ? '买入' : '卖出'} ${r.units} 份 · ${r.date}<br>${esc(r.name)} (${esc(r.code)})</div>`,
+        );
+      if (group.rows.length > 4) lines.push(`另有 ${group.rows.length - 4} 笔，见下方明细`);
+      tip.innerHTML += lines.join('');
+      tip.style.top = Math.max(0, Math.min(45, wrap.clientHeight - tip.offsetHeight)) + 'px';
+      if (e.clientX - wrapRect.left > wrap.clientWidth / 2)
+        tip.style.left = wrap.scrollLeft + e.clientX - wrapRect.left - tip.offsetWidth - 12 + 'px';
+    }
   };
-  $('#plot').onpointerdown = $('#plot').onpointermove;
   $('#plot').onpointerleave = () => {
     $('#tooltip').style.display = 'none';
     $('#crosshair')?.setAttribute('visibility', 'hidden');
@@ -809,6 +906,7 @@ function renderChart() {
 }
 function bind() {
   setupFloatingHeader();
+  for (const id of ['#longwin-buy', '#longwin-sell', '#longwin-scope']) $(id).onchange = changeSignals;
   let plotWidth = $('.plot-wrap').clientWidth;
   new ResizeObserver(([entry]) => {
     const width = Math.round(entry.contentRect.width);
