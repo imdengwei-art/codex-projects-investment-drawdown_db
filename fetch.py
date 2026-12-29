@@ -1,0 +1,106 @@
+"""Fetch an overlapping window, retaining only completed sessions after the archive."""
+import concurrent.futures
+import datetime as dt
+import json
+import math
+import subprocess
+import time
+import threading
+csi_lock = threading.Lock()
+from pathlib import Path
+from urllib.parse import quote
+from zoneinfo import ZoneInfo
+
+today = dt.datetime.now(ZoneInfo("Asia/Shanghai")).date()
+end = today - dt.timedelta(days=1)
+assets = json.loads(Path("site/data/manifest.json").read_text())["assets"]
+
+
+def request(url):
+    return subprocess.check_output([
+        "curl", "-fsSL", "--max-time", "25", "-A", "Mozilla/5.0", url
+    ]).decode("utf8", errors="replace")
+
+
+def download(source, start, attempt):
+    provider, symbol = source["provider"], source["symbol"]
+    url = source["url"]
+    if provider == "yahoo":
+        host = 1 + attempt % 2
+        url = (f"https://query{host}.finance.yahoo.com/v8/finance/chart/{quote(symbol)}"
+               f"?period1={start.strftime('%s')}&period2={today.strftime('%s')}&interval=1d")
+        data = json.loads(request(url))["chart"]["result"][0]
+        zone = ZoneInfo(data["meta"]["exchangeTimezoneName"])
+        q = data["indicators"]["quote"][0]
+        rows = [(dt.datetime.fromtimestamp(t, zone).date().isoformat(),
+                 *(q[key][i] for key in ("open", "high", "low", "close")))
+                for i, t in enumerate(data["timestamp"]) if q["close"][i] is not None]
+    elif provider == "csindex":
+        url = (f"https://www.csindex.com.cn/csindex-home/perf/index-perf?indexCode={symbol}"
+               f"&startDate={start:%Y%m%d}&endDate={end:%Y%m%d}")
+        with csi_lock:
+            time.sleep(1.2)
+            payload = json.loads(request(url))
+        rows = [(dt.date.fromisoformat(r["tradeDate"]).isoformat(),
+                 r["open"], r["high"], r["low"], r["close"])
+                for r in payload["data"] if r["indexCode"] == symbol]
+    elif provider == "sge":
+        rows = [(d, o, h, l, c) for d, o, c, l, h in json.loads(request(url))["time"]]
+    else:
+        text = request(url)
+        if provider in ("sina_archive", "sina_hk"):
+            # Decode only the quoted payload. Never evaluate downloaded JavaScript.
+            payload = text.split('"')[1]
+            records = json.loads(subprocess.check_output(
+                ["node", "vendor/sina.cjs"], input=payload.encode(), timeout=15))
+        elif provider in ("sina_global", "sina_futures"):
+            records = json.loads(text[text.index("["):text.rindex("]")+1])
+        else:
+            raise ValueError(provider)
+        rows = [(r["date"][:10], r["open"], r["high"], r["low"], r["close"])
+                if "date" in r else (r["d"], r["o"], r["h"], r["l"], r["c"])
+                for r in records]
+    return url, rows
+
+
+def fetch(key):
+    meta = assets[key]
+    last = dt.date.fromisoformat(meta["last"])
+    source = meta["source"]
+    previous = meta["summaries"]["all"]["latest"]["value"]
+    for attempt in range(3):
+        try:
+            url, rows = download(source, last - dt.timedelta(days=10), attempt)
+            points = {}
+            for day, *bar in rows:
+                if not last.isoformat() <= day <= end.isoformat():
+                    continue
+                values = [None if x is None and key == "china-internet50" else float(x) * source["scale"] for x in bar]
+                if values[-1] is None or not all(math.isfinite(x) for x in values if x is not None):
+                    raise ValueError(day)
+                point = dict(zip(("open", "high", "low", "value"), values), date=day)
+                if points.setdefault(day, point) != point:
+                    raise ValueError(f"conflict {day}")
+            anchor = points.pop(meta["last"])["value"]
+            if not math.isclose(previous, anchor, rel_tol=.003):
+                raise ValueError(f"overlap mismatch {anchor} vs {previous}")
+            dates = sorted(points)
+            latest = dt.date.fromisoformat(dates[-1]) if dates else last
+            if (end - latest).days > 12:
+                raise ValueError(f"stale {latest}")
+            print(key, len(dates), latest, flush=True)
+            return dict(url=url, points=[points[d] for d in dates])
+        except Exception as error:
+            print(key, attempt+1, repr(error), flush=True)
+            if attempt < 2:
+                time.sleep(2 ** (attempt+1))
+    return None
+
+
+if __name__ == "__main__":
+    with concurrent.futures.ThreadPoolExecutor(5) as pool:
+        result = dict(zip(assets, pool.map(fetch, assets)))
+    failed = [k for k, data in result.items() if data is None]
+    if failed or len(result) != 55:
+        raise SystemExit(f"Invalid batch: {failed}")
+    Path("quotes.json").write_text(json.dumps(dict(end=end.isoformat(), assets=result)))
