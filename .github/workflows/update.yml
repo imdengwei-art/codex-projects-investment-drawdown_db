@@ -1,0 +1,43 @@
+name: Weekly market update
+on:
+  schedule:
+    - cron: '0 0 * * 6'
+  workflow_dispatch:
+concurrency:
+  group: market-update
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pages: write
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: site
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: python3 fetch.py
+      - run: node rebuild.mjs
+      - name: Publish verified data
+        working-directory: site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -u data deployment.json
+          if ! git diff --cached --quiet; then
+            git commit -m "Refresh validated market data"
+            git push origin HEAD:gh-pages
+          fi
+          # GITHUB_TOKEN pushes do not trigger legacy Pages builds.
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"
