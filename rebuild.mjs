@@ -14,7 +14,8 @@ assert.equal(new Set(ids).size,55);
 for (const keys of [Object.keys(manifest.assets), Object.keys(batch.assets),
     coverage.assets.map(a=>a.id), audit.assets.map(a=>a.asset)])
   assert.deepEqual(keys.sort(),ids);
-const now = new Date().toISOString();
+const changed = Object.values(batch.assets).some(a=>a.points.length);
+const now = changed ? new Date().toISOString() : manifest.generated_at;
 const start = Object.values(manifest.assets).map(m=>m.last).sort()[0];
 let total = 0, added = 0, summaries = 0, intervals = 0;
 for (const id of ids) {
@@ -83,7 +84,7 @@ assert.equal(total,coverage.daily_records+added);
 assert.equal(summaries,440);
 console.log({total,added,summaries,intervals});
 Object.assign(coverage,{generated_at:now,daily_records:total});
-Object.assign(manifest,{generated_at:now,requested_start:start,requested_end:batch.end});
+if (changed) Object.assign(manifest,{generated_at:now,requested_start:start,requested_end:batch.end});
 Object.assign(manifest.validation,{checked_at:now,latest_cross_checks:[],
   summary:'已校验55个标的的历史保留、日期、统计摘要及交易日数。新增行情未作独立来源复核。'});
 audit.checked_at=now;
