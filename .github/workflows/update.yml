@@ -39,7 +39,10 @@ jobs:
             git commit -m "Refresh validated market data"
             git push origin HEAD:gh-pages
           fi
-          # GITHUB_TOKEN pushes do not trigger legacy Pages builds.
+          # Request a build only if Pages did not pick up this push automatically.
+          sleep 5
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq 'select(.status != "errored") | .commit' || true)
+          if [ "$latest" = "$(git rev-parse HEAD)" ]; then exit 0; fi
           for delay in 0 10 30; do
             sleep "$delay"
             if gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"; then break; fi
