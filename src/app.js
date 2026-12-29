@@ -556,6 +556,7 @@ function clearPlot(message, title = '暂未取得历史数据') {
 async function selectAsset(id, preset = state.preset, basis = state.chartBasis, dates = null) {
   const customDates =
     preset === 'custom' ? (dates ?? { start: $('#date-start').value, end: $('#date-end').value }) : null;
+  $('#ratio-option').hidden = !['gold', 'silver'].includes(id);
   state.asset = id;
   state.preset = preset;
   state.chartBasis = basis;
@@ -648,6 +649,55 @@ function drawingPoints(points) {
   result.push(points.at(-1));
   return result;
 }
+let metalRatios;
+async function toggleRatio() {
+  const toggle = $('#ratio-toggle');
+  const status = $('#ratio-status');
+  status.textContent = '';
+  if (toggle.checked && !metalRatios) {
+    status.textContent = '加载中…';
+    try {
+      const [gold, silver] = await Promise.all([loadHistory('gold'), loadHistory('silver')]);
+      const prices = new Map(silver.map(p => [p.date, p.value]));
+      metalRatios = new Map();
+      for (const { date, value } of gold) {
+        const denominator = prices.get(date);
+        if (value > 0 && denominator > 0) metalRatios.set(date, value / denominator);
+      }
+      status.textContent = '';
+    } catch {
+      if (toggle.checked) status.textContent = '加载失败，请重试';
+      toggle.checked = false;
+    }
+  }
+  renderChart();
+}
+
+function ratioOverlay(points, x, right, top, bottom, values) {
+  const low = Math.min(...values);
+  const high = Math.max(...values);
+  const pad = Math.max((high - low) * 0.1, 0.025);
+  const span = high - low + 2 * pad;
+  const y = value => bottom - (value - low + pad) / span * (bottom - top);
+  let svg = `<g fill="#7041b5" font-size="11"><text x="${right}" y="${top - 16}">金银比</text>`;
+  for (let i = 0; i <= 4; i++) {
+    const tick = low - pad + span * i / 4;
+    svg += `<text x="${right}" y="${y(tick) + 4}">${tick.toFixed(2)}</text>`;
+  }
+  // Break the line wherever the other metal has no quote for this exact date.
+  let path = '';
+  let connected = false;
+  for (const point of points) {
+    const ratio = metalRatios.get(point.date);
+    if (ratio !== undefined) {
+      const coords = `${x(point).toFixed(2)},${y(ratio).toFixed(2)}`;
+      path += connected ? 'L' + coords : 'M' + coords + 'h0';
+    }
+    connected = ratio !== undefined;
+  }
+  return svg + `<path class="ratio-line" d="${path}" fill="none" stroke="#7041b5" stroke-width="1.6" stroke-linecap="round"/></g>`;
+}
+
 function renderChart() {
   if (!state.points.length) return;
   const start = $('#date-start').value,
@@ -728,13 +778,16 @@ function renderChart() {
         : showDecline && !dd
           ? '<span>该口径缺少有效高低价，暂不计算回撤；可切换日收盘。</span>'
           : '<span>当前仅展示价格走势。</span>';
+  const showRatio = !$('#ratio-option').hidden && $('#ratio-toggle').checked && metalRatios;
+  const ratios = showRatio ? points.map(p => metalRatios.get(p.date)).filter(Number.isFinite) : [];
+  if (showRatio) $('#ratio-status').textContent = ratios.length ? '' : '区间内无同日报价';
   const plot = $('#plot'),
     allLabels = $('#all-labels').checked;
   const width = $('.plot-wrap').clientWidth;
   const W = allLabels ? Math.max(width, 1120) : width;
   const H = Math.min(460, Math.max(350, W * 0.36)),
     L = 68,
-    R = showAmplitudePlot ? 69 : 38,
+    R = (showAmplitudePlot ? 69 : 0) + (ratios.length ? 55 : showAmplitudePlot ? 0 : 38),
     T = 36,
     B = 38;
   plot.setAttribute('viewBox', `0 0 ${W} ${H}`);
@@ -813,6 +866,8 @@ function renderChart() {
     svg += `<text class="drawdown-axis-title" x="${W - R + 4}" y="${T - 16}">回撤幅度</text>`;
   }
   svg += `<path class="price-line" d="${path}"/>`;
+  if (ratios.length)
+    svg += ratioOverlay(points, x, W - 48, T, H - B, ratios);
   // Keep all intervals on the plot. By default, annotate the largest moves first.
   const labels = [],
     candidates = [];
@@ -902,7 +957,8 @@ function renderChart() {
   $('#plot').innerHTML = svg;
   $('#plot').setAttribute(
     'aria-label',
-    showAmplitudePlot ? '历史走势、回撤幅度百分比与下跌反弹区间' : '历史走势与下跌反弹区间',
+    (showAmplitudePlot ? '历史走势、回撤幅度百分比与下跌反弹区间' : '历史走势与下跌反弹区间') +
+      (ratios.length ? '、金银比（右轴）' : ''),
   );
   const records = [
     ...(showDecline
@@ -986,6 +1042,8 @@ function renderChart() {
       wrap.scrollLeft + Math.max(0, Math.min(wrap.clientWidth - 215, e.clientX - wrapRect.left + 12)) + 'px';
     tip.style.top = '45px';
     tip.innerHTML = `${point.date}<br><b>${esc(asset.name)} ${fmt(point.value)}</b><br><small>${includesFix && point.date <= benchmark.last ? esc(benchmark.name) : trendName(state.chartBasis)} · ${esc(asset.unit)}</small>${showAmplitude ? `<br><span class="drawdown-tooltip">回撤幅度 ${pct(amplitude?.value)}</span>${Number.isFinite(amplitude?.value) ? `<br><small>基准峰点 ${amplitude.peak.date} · ${fmt(amplitude.peak.value)}</small>` : ''}` : ''}`;
+    if (showRatio)
+      tip.innerHTML += `<br><b style="color:#d6bcff">金银比 ${metalRatios.get(point.date)?.toFixed(2) ?? '暂无同日报价'}</b>`;
     const group = signals.get(point.date);
     if (group) {
       const lines = group.rows
@@ -1134,6 +1192,7 @@ function bind() {
     '#recovery-threshold',
   ])
     $(id).onchange = renderChart;
+  $('#ratio-toggle').onchange = toggleRatio;
   $('#export-table').onclick = () =>
     downloadCSV('观澜-回撤监控.csv', [
       [

@@ -219,6 +219,10 @@
           <div class="chart-tools">
             <div class="legend">
               <span class="line-key"></span> 价格
+              <label id="ratio-option" hidden style="color:#7041b5" title="同日伦敦金价格 ÷ 伦敦银价格">
+                <input type="checkbox" id="ratio-toggle" autocomplete="off" /> 金银比（右轴）
+                <span id="ratio-status" role="status"></span>
+              </label>
               <label class="decline-option"><input type="checkbox" id="decline-toggle" checked /> 跌幅</label
               ><label class="rebound-option"><input type="checkbox" id="rebound-toggle" /> 反弹</label
               ><label class="drawdown-option"><input type="checkbox" id="drawdown-toggle" /> 回撤幅度</label
@@ -308,6 +312,6 @@
         </p>
       </footer>
     </main>
-    <script type="module" src="src/app.js?v=2d9b7ab2e8e1"></script>
+    <script type="module" src="src/app.js?v=7d90175c5b13"></script>
   </body>
 </html>

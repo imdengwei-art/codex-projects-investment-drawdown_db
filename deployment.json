@@ -4,13 +4,13 @@
   "files": [
     {
       "path": "index.html",
-      "bytes": 16812,
-      "sha256": "e79c7adf323f9624fdc8e226c9d850003b9aa5815ded506f52fb4fcc7db71e27"
+      "bytes": 17116,
+      "sha256": "91363851ce952c8628bd1efdd4ed11b679f828db91373cb72f13a0cb10146d82"
     },
     {
       "path": "src/app.js",
-      "bytes": 59214,
-      "sha256": "2d9b7ab2e8e141e6eb4d44cf0ddfb85a1b1611af65f94571fccd6a5a23d34873"
+      "bytes": 61861,
+      "sha256": "7d90175c5b13868d65bcd4468a3d7af2b45ff3b8b5389444ac458d655dd004a1"
     },
     {
       "path": "src/data.js",
