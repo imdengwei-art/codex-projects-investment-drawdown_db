@@ -21,7 +21,8 @@ let total = 0, added = 0, summaries = 0, intervals = 0;
 for (const id of ids) {
   const file = 'data/history/'+id+'.json';
   const history = read(file), meta = manifest.assets[id], old = history.points;
-  const {points: extra, url} = batch.assets[id];
+  const {points: extra, url, through} = batch.assets[id];
+  assert(through <= batch.end && extra.every(p=>p.date<=through),id);
   assert.equal(history.asset_id,id);
   assert.equal(old.length,meta.count);
   assert.equal(old[0].date,meta.first);
@@ -48,7 +49,7 @@ for (const id of ids) {
     meta.source.url=url;
     meta.source_segments.push({...meta.source,first:extra[0].date,last:points.at(-1).date});
     Object.assign(meta,{last:points.at(-1).date,count:points.length,updated_at:now,
-      requested_start:extra[0].date,requested_end:batch.end});
+      requested_start:extra[0].date,requested_end:through});
   }
   for(const basis of PRICE_BASES) {
     for(const mode of ['all','2015']) {

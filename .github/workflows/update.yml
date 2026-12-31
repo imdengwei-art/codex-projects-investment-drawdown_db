@@ -1,7 +1,7 @@
-name: Weekly market update
+name: Daily market update
 on:
   schedule:
-    - cron: '0 0 * * 6'
+    - cron: '0 12 * * *'
   workflow_dispatch:
 concurrency:
   group: market-update
@@ -25,9 +25,15 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-      - run: python3 fetch.py
-      - run: node rebuild.mjs
+      - name: Check Beijing trading day
+        id: calendar
+        run: python3 fetch.py --check-day
+      - if: steps.calendar.outputs.refresh == 'true'
+        run: python3 fetch.py
+      - if: steps.calendar.outputs.refresh == 'true'
+        run: node rebuild.mjs
       - name: Publish verified data
+        if: steps.calendar.outputs.refresh == 'true'
         working-directory: site
         env:
           GH_TOKEN: ${{ github.token }}
@@ -48,4 +54,5 @@ jobs:
             if gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds"; then break; fi
           done
       - name: Verify live Pages release
+        if: steps.calendar.outputs.refresh == 'true'
         run: python3 verify.py

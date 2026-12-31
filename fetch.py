@@ -4,15 +4,20 @@ import datetime as dt
 import json
 import math
 import subprocess
+import os
+import sys
 import time
 import threading
-csi_lock = threading.Lock()
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-today = dt.datetime.now(ZoneInfo("Asia/Shanghai")).date()
-end = today - dt.timedelta(days=1)
+csi_lock = threading.Lock()
+now = dt.datetime.now(ZoneInfo("Asia/Shanghai"))
+today = now.date()
+yesterday = today - dt.timedelta(days=1)
+# Keep manual morning runs away from incomplete Asian daily bars.
+end = today if now.hour >= 20 else yesterday
 assets = json.loads(Path("site/data/manifest.json").read_text())["assets"]
 
 
@@ -22,13 +27,22 @@ def request(url):
     ]).decode("utf8", errors="replace")
 
 
-def download(source, start, attempt):
+def cutoff(key, provider):
+    if provider in {"sina_archive", "sina_hk", "sina_futures", "sge", "csindex"} or key in {
+        "taiwan", "nikkei", "kospi", "hsi"
+    }:
+        return end
+    return yesterday
+
+
+def download(source, start, attempt, through):
     provider, symbol = source["provider"], source["symbol"]
     url = source["url"]
     if provider == "yahoo":
+        until = through + dt.timedelta(days=1)
         host = 1 + attempt % 2
         url = (f"https://query{host}.finance.yahoo.com/v8/finance/chart/{quote(symbol)}"
-               f"?period1={start.strftime('%s')}&period2={today.strftime('%s')}&interval=1d")
+               f"?period1={start.strftime('%s')}&period2={until.strftime('%s')}&interval=1d")
         data = json.loads(request(url))["chart"]["result"][0]
         zone = ZoneInfo(data["meta"]["exchangeTimezoneName"])
         q = data["indicators"]["quote"][0]
@@ -37,7 +51,7 @@ def download(source, start, attempt):
                 for i, t in enumerate(data["timestamp"]) if q["close"][i] is not None]
     elif provider == "csindex":
         url = (f"https://www.csindex.com.cn/csindex-home/perf/index-perf?indexCode={symbol}"
-               f"&startDate={start:%Y%m%d}&endDate={end:%Y%m%d}")
+               f"&startDate={start:%Y%m%d}&endDate={through:%Y%m%d}")
         with csi_lock:
             time.sleep(1.2)
             payload = json.loads(request(url))
@@ -67,13 +81,14 @@ def fetch(key):
     meta = assets[key]
     last = dt.date.fromisoformat(meta["last"])
     source = meta["source"]
+    through = cutoff(key, source["provider"])
     previous = meta["summaries"]["all"]["latest"]["value"]
     for attempt in range(3):
         try:
-            url, rows = download(source, last - dt.timedelta(days=10), attempt)
+            url, rows = download(source, last - dt.timedelta(days=10), attempt, through)
             points = {}
             for day, *bar in rows:
-                if not last.isoformat() <= day <= end.isoformat():
+                if not last.isoformat() <= day <= through.isoformat():
                     continue
                 values = [None if x is None and key == "china-internet50" else float(x) * source["scale"] for x in bar]
                 if values[-1] is None or not all(math.isfinite(x) for x in values if x is not None):
@@ -86,10 +101,10 @@ def fetch(key):
                 raise ValueError(f"overlap mismatch {anchor} vs {previous}")
             dates = sorted(points)
             latest = dt.date.fromisoformat(dates[-1]) if dates else last
-            if (end - latest).days > 12:
+            if (through - latest).days > 12:
                 raise ValueError(f"stale {latest}")
             print(key, len(dates), latest, flush=True)
-            return dict(url=url, points=[points[d] for d in dates])
+            return dict(url=url, through=through.isoformat(), points=[points[d] for d in dates])
         except Exception as error:
             print(key, attempt+1, repr(error), flush=True)
             if attempt < 2:
@@ -97,7 +112,42 @@ def fetch(key):
     return None
 
 
+def trading_day(day):
+    """Require an actual mainland index bar. A failed lookup is not a holiday."""
+    if day.weekday() >= 5:
+        return False
+    start = day - dt.timedelta(days=16)
+    for attempt in range(3):
+        valid = 0
+        for key in ("shanghai", "csi300"):
+            try:
+                _, rows = download(assets[key]["source"], start, attempt, day)
+                dates = {date for date, *_, close in rows
+                         if start.isoformat() <= date <= day.isoformat() and float(close) > 0}
+                if day.isoformat() in dates:
+                    print(day, "confirmed by", key)
+                    return True
+                if dates:
+                    valid += 1
+            except Exception as error:
+                print(key, attempt + 1, repr(error))
+        if valid == 2:
+            print(day, "neither index has a daily close")
+            return False
+        if attempt < 2:
+            time.sleep(2 ** (attempt + 1))
+    raise SystemExit("Cannot verify A-share trading day")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check-day"]:
+        scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
+        run = not scheduled or trading_day(today)
+        print(today, "refresh" if run else "skip")
+        with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print(f"refresh={str(run).lower()}", file=output)
+        sys.exit(0)
+
     with concurrent.futures.ThreadPoolExecutor(5) as pool:
         result = dict(zip(assets, pool.map(fetch, assets)))
     failed = [k for k, data in result.items() if data is None]
