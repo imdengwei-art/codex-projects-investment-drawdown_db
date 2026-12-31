@@ -56,3 +56,32 @@ jobs:
       - name: Verify live Pages release
         if: steps.calendar.outputs.refresh == 'true'
         run: python3 verify.py
+      - name: 看板链接与更新结果
+        id: report
+        if: always()
+        env:
+          REFRESH: ${{ steps.calendar.outputs.refresh }}
+          RESULT: ${{ job.status }}
+        run: |
+          dashboard="https://imdengwei-art.github.io/codex-projects-investment-drawdown_db/"
+          task="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ "$RESULT" != success ]]; then
+            status="本次运行未通过，请查看任务日志"
+          elif [[ "$REFRESH" == false ]]; then
+            status="未检测到 A 股交易，已跳过更新"
+          else
+            added=$(jq '[.assets[].points | length] | add' quotes.json)
+            count=$(jq '.assets | length' quotes.json)
+            status="更新完成，已核验线上看板。共检查 ${count} 个标的，新增 ${added} 条日线"
+          fi
+          stamp=$(TZ=Asia/Shanghai date '+%F %R')
+          {
+            echo "### 投资回撤看板 · 北京时间 $stamp"
+            echo ""
+            echo "$status"
+            echo ""
+            echo "[打开看板]($dashboard) · [查看本次任务]($task)"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "message=$stamp $status" >> "$GITHUB_OUTPUT"
+          echo "dashboard=$dashboard" >> "$GITHUB_OUTPUT"
+          echo "task=$task" >> "$GITHUB_OUTPUT"

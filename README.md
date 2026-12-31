@@ -16,3 +16,7 @@ git clone --branch gh-pages --single-branch --depth 1 https://github.com/imdengw
 python3 fetch.py
 node rebuild.mjs
 ```
+
+## 任务摘要
+
+打开 Actions → Daily market update，选择一次运行，在 Summary 中查看北京时间、执行结果、[投资回撤看板](https://imdengwei-art.github.io/codex-projects-investment-drawdown_db/)及任务链接。线上核验通过后显示检查标的数和新增日线数。休市跳过和失败会标明状态。
