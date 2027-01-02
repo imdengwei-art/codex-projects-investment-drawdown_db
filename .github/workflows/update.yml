@@ -25,10 +25,13 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 24
+      - run: python3 -m unittest test_schedule
       - name: Check Beijing trading day
         id: calendar
         run: python3 fetch.py --check-day
       - if: steps.calendar.outputs.refresh == 'true'
+        env:
+          MARKET_AS_OF: ${{ steps.calendar.outputs.as_of }}
         run: python3 fetch.py
       - if: steps.calendar.outputs.refresh == 'true'
         run: node rebuild.mjs
@@ -60,6 +63,7 @@ jobs:
         id: report
         if: always()
         env:
+          TARGET: ${{ steps.calendar.outputs.target }}
           REFRESH: ${{ steps.calendar.outputs.refresh }}
           RESULT: ${{ job.status }}
         run: |
@@ -78,7 +82,7 @@ jobs:
           {
             echo "### 投资回撤看板 · 北京时间 $stamp"
             echo ""
-            echo "$status"
+            echo "目标日期 ${TARGET:-未确定} · $status"
             echo ""
             echo "[打开看板]($dashboard) · [查看本次任务]($task)"
           } >> "$GITHUB_STEP_SUMMARY"

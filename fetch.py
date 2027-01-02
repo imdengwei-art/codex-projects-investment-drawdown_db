@@ -13,11 +13,25 @@ from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 csi_lock = threading.Lock()
-now = dt.datetime.now(ZoneInfo("Asia/Shanghai"))
-today = now.date()
-yesterday = today - dt.timedelta(days=1)
-# Keep manual morning runs away from incomplete Asian daily bars.
-end = today if now.hour >= 20 else yesterday
+
+
+def market_dates(beijing):
+    """Use the most recent 20:00 slot, even after midnight or a holiday boundary."""
+    target = (beijing - dt.timedelta(hours=20)).date()
+    # At 03:30 Beijing the previous US session may still be trading.
+    overseas = (beijing - dt.timedelta(hours=8)).date() - dt.timedelta(days=1)
+    return target, overseas
+
+
+def run_time():
+    frozen = os.environ.get("MARKET_AS_OF")
+    if frozen:
+        return dt.datetime.fromisoformat(frozen).astimezone(ZoneInfo("Asia/Shanghai"))
+    return dt.datetime.now(ZoneInfo("Asia/Shanghai"))
+
+
+now = run_time()
+end, overseas_end = market_dates(now)
 assets = json.loads(Path("site/data/manifest.json").read_text())["assets"]
 
 
@@ -32,7 +46,7 @@ def cutoff(key, provider):
         "taiwan", "nikkei", "kospi", "hsi"
     }:
         return end
-    return yesterday
+    return overseas_end
 
 
 def download(source, start, attempt, through):
@@ -142,9 +156,11 @@ def trading_day(day):
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check-day"]:
         scheduled = os.environ.get("GITHUB_EVENT_NAME") == "schedule"
-        run = not scheduled or trading_day(today)
-        print(today, "refresh" if run else "skip")
+        run = not scheduled or trading_day(end)
+        print(now.isoformat(), "target", end, "refresh" if run else "skip")
         with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+            print(f"as_of={now.isoformat()}", file=output)
+            print(f"target={end}", file=output)
             print(f"refresh={str(run).lower()}", file=output)
         sys.exit(0)
 
